@@ -1,0 +1,56 @@
+const {chromium}=(()=>{try{return require('playwright')}catch{return require('../../museum-pages-fix/node_modules/playwright')}})();
+const path=require('path'),assert=require('node:assert/strict');
+(async()=>{const b=await chromium.launch({...(process.env.TENFOLD_CHROMIUM?{executablePath:process.env.TENFOLD_CHROMIUM}:require('fs').existsSync('/tmp/chromium')?{executablePath:'/tmp/chromium'}:{}),headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+try{
+const ctx=await b.newContext({viewport:{width:1000,height:640}});
+const p=await ctx.newPage(),err=[],ext=[];p.on('pageerror',e=>err.push(e.message));p.on('console',e=>{if(e.type()==='error')err.push(e.text())});p.on('request',r=>{if(/^https?:/.test(r.url()))ext.push(r.url())});
+const save=()=>p.evaluate(()=>tenfoldQA.state());const near=id=>p.evaluate(id=>{tenfoldQA.near(id);tenfoldQA.settle(4)},id);
+const key=(k)=>p.keyboard.press(k);const wait=t=>p.evaluate(t=>tenfoldQA.settle(t),t);
+const shot=n=>p.screenshot({path:'proof/'+n+'.png',timeout:15000});
+const boot=()=>p.goto('file://'+path.resolve('The Tenfold Realm.html')+'?qa=1',{waitUntil:'load',timeout:60000});
+const heading=n=>p.getByRole('heading',{name:n,exact:true}).waitFor({timeout:8000});
+const main=async(i,k)=>{await near(i+'-mechanism');await key(k);await key('f');await wait(95);let s=await save();assert(s.done.includes(i),JSON.stringify({i,done:s.done,focus:await p.evaluate(()=>tenfoldQA.pose().focus)}));console.log('RESTORED',i)};
+const boss=async(i)=>{for(let k=0;k<11;k++){await near(i+'-enemy');await key(i===8||i===9?'3':'1');await key('f');await wait(125);if((await save()).boss.includes(i)){console.log('BOSS',i);return;}}throw Error('boss remained '+i)};
+await boot();await p.waitForFunction(()=>!!window.tenfoldQA,undefined,{timeout:30000});await shot('title');
+await p.getByRole('button',{name:'Begin the journey'}).click();const first=await p.evaluate(()=>tenfoldQA.pose());await p.keyboard.down('w');await wait(40);await p.keyboard.up('w');
+const second=await p.evaluate(()=>tenfoldQA.pose());assert(second.z<first.z-1);
+await key('Space');await wait(4);const airborne=await p.evaluate(()=>tenfoldQA.pose());assert(airborne.y>second.y+.12);
+await wait(115);await shot('vale');
+await key('m');await heading('Atlas');await shot('atlas');await key('Escape');
+await near('0-npc');await key('e');await heading('Mara Vell');await p.getByRole('button',{name:'Trade'}).click();await heading('Merchant');
+await p.getByRole('button',{name:'Buy · 12'}).click();let s=await save();assert.equal(s.gold,14);assert.equal(s.inv.Potion,3);await key('Escape');
+await main(0,'4');assert.equal(await p.evaluate(()=>tenfoldQA.eligible()),false);
+await near('0-interior');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,3);
+await near('inside-3-record');await key('e');await heading('A recovered inscription');await key('Escape');
+await near('inside-3-exit');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,0);
+await main(1,'3');await near('1-record');await key('e');await heading('A recovered inscription');await key('Escape');await shot('elderwood');
+await main(2,'1');await near('2-record');await key('e');await heading('A recovered inscription');await key('Escape');
+await main(3,'2');assert(await p.evaluate(()=>tenfoldQA.visible('sands-canal')));
+for(const [src,idx] of [[1,4],[2,5],[3,6],[6,7],[8,8]]) {
+ await near(src+'-interior');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,idx);await near('inside-'+idx+'-exit');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,0);
+}
+console.log('All six interior passages open and return');
+await near('3-resource');await key('e');let gathered=(await save()).inv['Lantern Spore'];assert(gathered>0);
+await key('i');await p.getByRole('button',{name:'Brew tonic'}).click();assert.equal((await save()).inv['Lantern Spore'],undefined);
+await p.getByRole('button',{name:'Progression'}).click();await p.getByRole('button',{name:'Train',exact:true}).nth(0).click();assert.equal((await save()).paths[0],1);
+await key('Escape');
+await near('4-enemy');await wait(160);let damaged=(await save()).hp;assert(damaged<100);
+await key('5');await key('f');await wait(38);assert((await save()).hp>damaged);
+await near('4-enemy');await p.keyboard.down('r');await wait(135);await p.keyboard.up('r');await key('x');
+await boss(4);await main(4,'1');
+await near('deep-ash');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,1);assert(await p.evaluate(()=>tenfoldQA.visible('forge-bridge')));await shot('crystal-deep');
+await boss(5);await main(5,'4');assert(await p.evaluate(()=>tenfoldQA.visible('amber-garden')));
+await near('5-exit');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,0);
+await main(6,'3');await main(7,'3');await boss(8);await main(8,'3');
+s=await save();assert(s.records.length>=3);assert(await p.evaluate(()=>tenfoldQA.eligible()));
+await near('6-sky');await key('e');assert.equal((await p.evaluate(()=>tenfoldQA.pose())).layer,2);await shot('astral-reach');
+await near('9-star');await key('6');await key('f');await wait(110);assert((await save()).seen.includes('star-gap'));await near('9-secret');await key('e');assert((await save()).done.includes(9));
+await boss(9);await near('9-mechanism');await key('6');await key('f');await heading('The First Chord');
+await p.getByRole('button',{name:'Open the instrument to the settlements'}).click();await heading('Epilogue');await shot('epilogue');await p.getByRole('button',{name:'Continue exploring'}).click();
+await key('Escape');await p.getByRole('button',{name:'Settings'}).click();await p.getByRole('button',{name:'Disabled',exact:true}).click();assert((await save()).settings.quiet);
+await key('Escape');await key('m');await p.getByRole('button',{name:'Travel: VALE'}).click();assert.equal((await p.evaluate(()=>tenfoldQA.pose())).current,0);
+await p.reload({waitUntil:'load'});await p.getByRole('button',{name:'Continue',exact:true}).click();s=await save();assert.equal(s.done.length,10);assert.equal(s.disc.length,10);assert(s.ending);assert(s.settings.quiet);assert(s.records.length>=3);
+assert.deepEqual(err,[]);assert.deepEqual(ext,[]);
+console.log('PASS all 10 discovered and quests resolved through actual spell/action keys; 4 bosses; ending, save/load, merchant, atlas, fast travel, settings; zero network requests',await p.evaluate(()=>tenfoldQA.counts));
+}finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

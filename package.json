@@ -1,0 +1,1 @@
+{"name":"the-tenfold-realm","version":"1.0.0","private":true,"scripts":{"build":"node build.cjs","verify:browser":"node proof/journey.cjs && node proof/touch.cjs"},"devDependencies":{"three":"0.185.1","esbuild":"0.25.12","playwright":"1.62.1"}}

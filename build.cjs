@@ -7,5 +7,5 @@ esbuild.buildSync({entryPoints:[path.join(root,'src/game.mjs')],bundle:true,writ
  const shell=fs.readFileSync(path.join(root,'src/shell.html'),'utf8');
  const bundle=result.text.replace(/<\/script/gi,'<\\/script');
  const license=fs.readFileSync(path.join(deps,'three/LICENSE'),'utf8').replace(/--/g,'—');
- fs.writeFileSync(path.join(root,'The Tenfold Realm.html'),shell.replace('/*BUNDLE*/',()=>bundle).replace('<!doctype html>','<!doctype html>\n<!-- Three.js bundled under MIT\n'+license+'\n-->'));
+ fs.writeFileSync(path.join(root,'The Tenfold Realm.html'),shell.replace('/*BUNDLE*/',()=>bundle).replace('<!doctype html>','<!doctype html>\n<!-- Three.js bundled under MIT\n'+license+'\nOpenLife models: MIT\n'+fs.readFileSync(path.join(root,'OPENLIFE-LICENSE.txt'),'utf8').replace(/--/g,'—')+'\n-->'));
 });

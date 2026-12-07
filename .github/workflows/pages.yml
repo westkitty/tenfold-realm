@@ -29,6 +29,7 @@ jobs:
           cp "The Tenfold Realm.html" _site/index.html
           cp "The Tenfold Realm.html" "_site/The Tenfold Realm.html"
           cp proof/*.png _site/proof/ 2>/dev/null || true
+          cp THREE-LICENSE.txt OPENLIFE-LICENSE.txt _site/
           touch _site/.nojekyll
       - name: Setup Pages
         uses: actions/configure-pages@v5

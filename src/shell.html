@@ -1,12 +1,101 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>The Tenfold Realm</title><style>
-:root{font-family:system-ui,sans-serif;color:#f5ecd8;background:#1e2730;color-scheme:dark;--gold:#edce95;--ink:#191c24;--hud:rgba(18,22,26,.88)}*{box-sizing:border-box}body{margin:0;overflow:hidden}button,select,input{font:inherit}button{color:#f6e7ce;background:#24252f;border:1px solid #8f7755;padding:.55rem .8rem;border-radius:2px;cursor:pointer}button:hover,button:focus-visible,button[aria-pressed=true]{background:#4b3930;outline:2px solid #e8c483;outline-offset:2px}button:disabled{opacity:.46;cursor:not-allowed}canvas{width:100%;height:100%;display:block;position:absolute;inset:0;touch-action:none}h1,h2,h3{font-family:Georgia,serif;font-weight:400}.hide,[hidden]{display:none!important}#title{position:absolute;inset:0;display:grid;align-items:center;justify-items:start;padding:clamp(1.25rem,8vw,8rem);background:linear-gradient(90deg,#151924ed 0%,#161c27d1 25%,#19202d78 53%,#10171a0c 100%)}.title-inner{max-width:600px}.eyebrow{font-size:.71rem;letter-spacing:.31em;text-transform:uppercase;color:var(--gold)}h1{font-size:clamp(3.4rem,10.2vw,9rem);line-height:.78;margin:1.4rem 0 1.3rem;letter-spacing:-.055em;text-shadow:0 3px 25px #0009}h1 span{font-size:.37em;display:block;letter-spacing:.22em;margin:0 0 .4em .08em;color:#f1cb8a}.sub{font-family:Georgia,serif;font-size:clamp(1rem,2.3vw,1.35rem);line-height:1.47;color:#e0d3ba;max-width:28rem;margin-bottom:1.65rem}.title-actions{display:flex;gap:.75rem;flex-wrap:wrap}.primary{color:#241d1b;background:#dfbf8c;font-weight:700}.primary:hover{color:#fff}.hint{color:#cbbd9e;font-size:.84rem;line-height:1.45}.sigil{display:block;width:88px;height:88px;color:var(--gold);opacity:.9}.sigil circle,.sigil path{stroke:currentColor;fill:none;stroke-width:.7}.rule{width:8rem;height:1px;background:linear-gradient(90deg,#c49864,transparent);margin:.6rem 0 1.2rem}#hud{position:absolute;inset:0;pointer-events:none}.hud-top{position:absolute;left:18px;right:18px;top:15px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.plate{padding:.62rem .85rem;background:var(--hud);border:1px solid #95805d8c;border-left:3px solid #b5996c;color:#f4e7cf;box-shadow:0 4px 28px #0003}.region{font-family:Georgia,serif;font-size:1.37rem}.minor{display:block;font-size:.76rem;color:#dbcbad;margin-top:.25rem}.nav{display:flex;gap:.32rem;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}.nav button{background:#242431e8;font-size:.77rem;padding:.46rem .53rem}.hud-bottom{position:absolute;left:18px;right:18px;bottom:17px;display:flex;justify-content:space-between;align-items:end;gap:10px}.meters{min-width:min(205px,38vw)}.bar{height:7px;margin:5px 0 6px;border:1px solid #aa90746e;background:#25232f;overflow:hidden}.bar span{display:block;height:100%;transition:width .12s}.metatext{display:flex;justify-content:space-between;gap:10px;font-size:.72rem}.reticle{position:absolute;top:50%;left:50%;width:8px;height:8px;transform:rotate(45deg) translate(-4px,1px);border:1px solid #f9ecce;box-shadow:0 0 8px #333}.reticle.focus{background:#ffe2a1}.center{position:absolute;top:calc(50% + 16px);left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 2px 4px #000;width:min(95vw,475px)}#focus{display:inline-block;padding:.38rem .55rem;background:#131a22d9;font-size:.85rem}.banner{position:absolute;left:50%;top:15%;transform:translateX(-50%);text-align:center;width:min(640px,92vw);font:clamp(1.05em,2.45vw,1.7em) Georgia,serif;text-shadow:0 2px 9px #111;background:linear-gradient(90deg,transparent,#18202ddf,transparent);padding:.72em 1em;color:#f8e0b4}.modal{position:absolute;inset:0;background:#111522a4;display:grid;place-items:center;padding:1rem;overflow:auto}.card{width:min(760px,100%);max-height:90vh;overflow:auto;background:#202432;border:1px solid #a18560;box-shadow:0 18px 80px #0009;padding:clamp(1rem,4vw,2.15rem);position:relative}.card h2{font-size:2.15rem;margin:.3em 2rem .58em 0;line-height:1.05}.card p{line-height:1.55;max-width:64ch;color:#eddfc4}.close{position:absolute;right:13px;top:13px}.list{border-top:1px solid #a2855d60}.row{display:flex;justify-content:space-between;align-items:center;gap:.6em;flex-wrap:wrap;padding:.62em 0;border-bottom:1px solid #a2855d45}.row b{color:#eaca93}.row small{color:#c7bd9f}.row button{font-size:.82rem}label.row input[type=range]{width:42%}.map{width:100%;max-height:55vh;display:block;background:#19212d;border:1px solid #9a7f57}.map text{font:bold 9px system-ui;paint-order:stroke;stroke:#19212d;stroke-width:2px;fill:#f8e4b4}.map [role=button]{cursor:pointer}.map [role=button]:focus-visible{outline:1.5px solid #f6d89f}.tags{display:flex;gap:.5rem;flex-wrap:wrap;margin:.85rem 0}.tags button{font-size:.78rem}#cues{max-width:42vw}.kbd{color:#fbdda3}.upper{letter-spacing:.13em;text-transform:uppercase;color:var(--gold);font-size:.75em}#touch{position:absolute;inset:0;pointer-events:none;display:none}#touch .pad,#touch .acts{pointer-events:auto;display:grid;gap:6px;position:absolute;bottom:88px;touch-action:none}#touch .pad{left:13px;grid-template-columns:repeat(3,39px)}#touch .acts{right:13px;grid-template-columns:repeat(2,46px)}#touch button{font-size:.78em;padding:7px}.photo #hud,.photo #touch{display:none}.photo .photo-back{display:block}.photo-back{display:none;position:absolute;top:14px;right:14px}.quiet .bar span{transition:none}@media(pointer:coarse){#touch:not(.hide){display:block}.hud-top{top:8px;left:8px;right:8px}.hud-bottom{left:8px;right:8px;bottom:8px}#cues{display:none}button{min-height:37px}}@media(max-width:620px){.region{font-size:1.07rem}.hud-top .plate{max-width:48vw}.sigil{width:58px;height:58px}.minor{font-size:.69rem}.banner{top:26%}}
+:root{font-family:system-ui,sans-serif;color:#f5ecd8;background:#1e2730;color-scheme:dark;--gold:#edce95;--ink:#191c24;--hud:rgba(16,20,26,.88)}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden}
+button,select,input{font:inherit}
+button{color:#f6e7ce;background:#24252f;border:1px solid #8f7755;padding:.55rem .8rem;border-radius:2px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.3rem}
+button:hover,button:focus-visible,button[aria-pressed=true]{background:#4b3930;outline:2px solid #e8c483;outline-offset:2px}
+button:disabled{opacity:.46;cursor:not-allowed}
+canvas{width:100%;height:100%;display:block;position:absolute;inset:0;touch-action:none}
+h1,h2,h3{font-family:Georgia,serif;font-weight:400}
+.hide,[hidden]{display:none!important}
+#title{position:absolute;inset:0;display:grid;align-items:center;justify-items:start;padding:clamp(1.25rem,8vw,8rem);background:linear-gradient(90deg,#151924ed 0%,#161c27d1 25%,#19202d78 53%,#10171a0c 100%)}
+.title-inner{max-width:600px}
+.eyebrow{font-size:.71rem;letter-spacing:.31em;text-transform:uppercase;color:var(--gold)}
+h1{font-size:clamp(3.4rem,10.2vw,9rem);line-height:.78;margin:1.4rem 0 1.3rem;letter-spacing:-.055em;text-shadow:0 3px 25px #0009}
+h1 span{font-size:.37em;display:block;letter-spacing:.22em;margin:0 0 .4em .08em;color:#f1cb8a}
+.sub{font-family:Georgia,serif;font-size:clamp(1rem,2.3vw,1.35rem);line-height:1.47;color:#e0d3ba;max-width:28rem;margin-bottom:1.65rem}
+.title-actions{display:flex;gap:.75rem;flex-wrap:wrap}
+.primary{color:#241d1b;background:#dfbf8c;font-weight:700}
+.primary:hover{color:#fff}
+.hint{color:#cbbd9e;font-size:.84rem;line-height:1.45}
+.sigil{display:block;width:88px;height:88px;color:var(--gold);opacity:.9}
+.sigil circle,.sigil path{stroke:currentColor;fill:none;stroke-width:.7}
+.rule{width:8rem;height:1px;background:linear-gradient(90deg,#c49864,transparent);margin:.6rem 0 1.2rem}
+#hud{position:absolute;inset:0;pointer-events:none}
+.hud-top{position:absolute;left:18px;right:18px;top:15px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.plate{position:relative;padding:.62rem .88rem;background:var(--hud);border:1px solid #95805d94;border-left:3px solid #c6a572;color:#f4e7cf;box-shadow:0 4px 28px #0004,inset 0 0 0 1px #e4c58a14}
+.plate::before,.card::before{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-top:1px solid #e4c58a77;border-right:1px solid #e4c58a77;pointer-events:none}
+.plate::after,.card::after{content:"";position:absolute;bottom:3px;right:3px;width:9px;height:9px;border-bottom:1px solid #e4c58a77;border-right:1px solid #e4c58a77;pointer-events:none}
+.region{font-family:Georgia,serif;font-size:1.37rem;line-height:1.15}
+.minor{display:block;font-size:.76rem;color:#dbcbad;margin-top:.25rem}
+.compass-strip{display:flex;align-items:center;gap:.45rem;margin-top:.32rem;padding-top:.28rem;border-top:1px solid #9e876238;font-size:.71rem;color:#ecd29c;letter-spacing:.08em}
+.nav{display:flex;gap:.32rem;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}
+.nav button{background:#242431e8;font-size:.77rem;padding:.46rem .56rem}
+#bossbar{position:absolute;left:50%;top:15px;transform:translateX(-50%);width:min(330px,42vw);background:rgba(18,16,24,.90);border:1px solid #a98b5f;padding:.46rem .75rem;box-shadow:0 6px 26px #0007;text-align:center}
+#bossbar.warn{border-color:#ff7e67;box-shadow:0 0 18px #ff5a4a66}
+.boss-title{font-family:Georgia,serif;font-size:.96rem;color:#f8dfb0;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.boss-title small{font:400 .7rem system-ui,sans-serif;color:#cbbba0}
+.boss-track{height:6px;margin-top:4px;border:1px solid #aa907478;background:#261c22;overflow:hidden}
+.boss-track span{display:block;height:100%;background:linear-gradient(90deg,#b74444,#e88a5b);transition:width .14s}
+.hud-bottom{position:absolute;left:18px;right:18px;bottom:17px;display:flex;justify-content:space-between;align-items:end;gap:10px}
+.meters{min-width:min(210px,39vw)}
+.bar{height:7px;margin:5px 0 6px;border:1px solid #aa90746e;background:#25232f;overflow:hidden}
+.bar span{display:block;height:100%;transition:width .12s}
+.metatext{display:flex;justify-content:space-between;gap:10px;font-size:.72rem}
+.reticle{position:absolute;top:50%;left:50%;width:8px;height:8px;transform:rotate(45deg) translate(-4px,1px);border:1px solid #f9ecce;box-shadow:0 0 8px #333}
+.reticle.focus{background:#ffe2a1}
+.center{position:absolute;top:calc(50% + 16px);left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 2px 4px #000;width:min(95vw,475px)}
+#focus{display:inline-block;padding:.38rem .58rem;background:#131a22e3;border:1px solid #8f775566;font-size:.85rem}
+.banner{position:absolute;left:50%;top:18%;transform:translateX(-50%);text-align:center;width:min(640px,92vw);font:clamp(1.05em,2.45vw,1.68em) Georgia,serif;text-shadow:0 2px 9px #111;background:linear-gradient(90deg,transparent,#18202de6,transparent);border-top:1px solid #c49c6444;border-bottom:1px solid #c49c6444;padding:.72em 1em;color:#f8e0b4}
+.modal{position:absolute;inset:0;background:#111522a8;display:grid;place-items:center;padding:1rem;overflow:auto}
+.card{width:min(760px,100%);max-height:90vh;overflow:auto;background:#1e2331;border:1px solid #a18560;box-shadow:0 18px 80px #0009;padding:clamp(1rem,4vw,2.15rem);position:relative}
+.card .eyebrow{padding-right:4.8rem}
+.card h2{font-size:2.15rem;margin:.3em 0 .58em 0;padding-right:4.8rem;line-height:1.05}
+.card p{line-height:1.55;max-width:64ch;color:#eddfc4}
+.close{position:absolute;right:13px;top:13px}
+.list{border-top:1px solid #a2855d60}
+.row{display:flex;justify-content:space-between;align-items:center;gap:.6em;flex-wrap:wrap;padding:.62em 0;border-bottom:1px solid #a2855d45}
+.row>div:first-child{display:flex;flex-direction:column;gap:.12rem}
+.row-title{display:inline-flex;align-items:center;font-weight:700;color:#eaca93}
+.row b{color:#eaca93}
+.row small{color:#c7bd9f}
+.row button{font-size:.82rem}
+label.row input[type=range]{width:42%}
+.ico{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:.4em;flex-shrink:0}
+.cue-line{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.map{width:100%;max-height:55vh;display:block;background:#19212d;border:1px solid #9a7f57}
+.map text{font:bold 9px system-ui,sans-serif;paint-order:stroke;stroke:#19212d;stroke-width:2px;fill:#f8e4b4}
+.map text.atlas-cap{font:700 8px system-ui,sans-serif;letter-spacing:.11em;fill:#d9be88;stroke:none}
+.map [role=button]{cursor:pointer}
+.map [role=button]:focus-visible{outline:1.5px solid #f6d89f}
+@keyframes threadDash{to{stroke-dashoffset:-18}}
+.thread-flow{animation:threadDash 2s linear infinite}
+.tags{display:flex;gap:.5rem;flex-wrap:wrap;margin:.85rem 0}
+.tags button{font-size:.78rem}
+#cues{max-width:46vw}
+.kbd{color:#fbdda3}
+.upper{letter-spacing:.13em;text-transform:uppercase;color:var(--gold);font-size:.75em}
+#touch{position:absolute;inset:0;pointer-events:none;display:none}
+#touch .pad,#touch .acts{pointer-events:auto;display:grid;gap:6px;position:absolute;bottom:88px;touch-action:none}
+#touch .pad{left:13px;grid-template-columns:repeat(3,39px)}
+#touch .acts{right:13px;grid-template-columns:repeat(2,46px)}
+#touch button{font-size:.78em;padding:7px}
+.photo #hud,.photo #touch{display:none}
+.photo .photo-back{display:block}
+.photo-back{display:none;position:absolute;top:14px;right:14px}
+.quiet .bar span,.quiet .boss-track span{transition:none}
+.quiet .thread-flow{animation:none}
+@media(pointer:coarse){#touch:not(.hide){display:block}.hud-top{top:8px;left:8px;right:8px}.hud-bottom{left:8px;right:8px;bottom:8px}#cues{display:none}button{min-height:37px}}
+@media(max-width:620px){.region{font-size:1.07rem}.hud-top .plate{max-width:48vw}.sigil{width:58px;height:58px}.minor{font-size:.69rem}.banner{top:26%}.card h2{font-size:1.72rem}#bossbar{top:96px;width:min(380px,90vw)}}
 </style></head><body><canvas id="view" aria-label="First-person view of The Tenfold Realm"></canvas><main id="title"><div class="title-inner">
 <svg class="sigil" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="31"/><path d="M50 2V98M2 50H98M19 19l62 62m0-62L19 81M50 20l29 50H21zM50 81L21 30h58z"/><circle cx="50" cy="50" r="5"/></svg>
 <div class="eyebrow">Stinky Weasel Productions · A Chronicle</div><h1><span>The Tenfold</span>Realm</h1><div class="rule"></div>
 <p class="sub">Ten landscapes. One ancient instrument.<br>Something under the mill has begun to sing.</p>
 <div class="title-actions"><button id="new" class="primary">Begin the journey</button><button id="continue" hidden>Continue</button><button id="help">Controls</button></div>
 <p class="hint">First-person adventure · Sound begins when you enter · Saves on this device</p><p class="hint" id="failure" role="status"></p></div></main>
-<div id="hud" class="hide"><div class="hud-top"><div class="plate"><div class="region" id="region"></div><span class="minor" id="clock"></span></div><nav class="nav"><button data-panel="Atlas">Atlas · M</button><button data-panel="Journal">Journal · J</button><button data-panel="Pack">Pack · I</button><button data-panel="Pause" aria-label="Pause">Ⅱ</button></nav></div>
+<div id="hud" class="hide"><div class="hud-top"><div class="plate"><div class="region" id="region"></div><span class="minor" id="clock"></span><div class="compass-strip" id="compass" aria-hidden="true"></div></div><nav class="nav"><button data-panel="Atlas">Atlas · M</button><button data-panel="Journal">Journal · J</button><button data-panel="Pack">Pack · I</button><button data-panel="Pause" aria-label="Pause"><svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="2" width="2.5" height="10" fill="currentColor"/><rect x="8.5" y="2" width="2.5" height="10" fill="currentColor"/></svg></button></nav></div>
+<div id="bossbar" hidden><div class="boss-title"><span id="boss-name"></span><small id="boss-sub"></small></div><div class="boss-track"><span id="boss-fill" style="width:100%"></span></div></div>
 <div id="reticle" class="reticle"></div><div class="center"><span id="focus" hidden></span></div><div id="banner" class="banner" role="status" hidden></div>
 <div class="hud-bottom"><section class="plate meters" id="meters"></section><section class="plate" id="cues"></section></div></div>
 <div id="touch" class="hide"><div class="pad"><span></span><button data-hold="w">▲</button><span></span><button data-hold="a">◀</button><button data-hold="s">▼</button><button data-hold="d">▶</button></div><div class="acts"><button data-action="interact">Use</button><button data-action="hit">Hit</button><button data-action="cast">Cast</button><button data-action="cycle">Spell</button><button data-action="jump">Jump</button><button data-action="dodge">Evade</button></div></div>

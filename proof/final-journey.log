@@ -13,9 +13,9 @@ BOSS 8
 RESTORED 8
 BOSS 9
 PASS all 10 discovered and quests resolved through actual spell/action keys; 4 bosses; ending, save/load, merchant, atlas, fast travel, settings; zero network requests {
-  calls: 282,
-  triangles: 124298,
-  geometries: 39,
+  calls: 858,
+  triangles: 313306,
+  geometries: 67,
   objects: 143,
   audio: 'running'
 }

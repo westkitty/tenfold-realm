@@ -8,6 +8,8 @@ import {
   BOSSES,
   clamp,
   dist,
+  riverX,
+  riverDist,
   center,
   ground,
   zone,
@@ -39,7 +41,10 @@ import {
 } from './art.mjs';
 import { createEnvMaps } from './textures.mjs';
 import { windUniforms, vortexUniforms } from './geometries.mjs';
-import { waterSkyUniforms } from './terrain.mjs';
+import { buildRiver, waterSkyUniforms } from './terrain.mjs';
+import { buildWaymarkers } from './landmarks.mjs';
+import { mergeStatic } from './mergeStatic.mjs';
+import { WildlifeSystem } from './wildlife.mjs';
 import { animateNPC, animateEnemy } from './creatures.mjs';
 import { createViewmodel, updateViewmodel } from './weapons.mjs';
 import {
@@ -47,9 +52,6 @@ import {
   PointLightPool,
   VFXSystem,
   WeatherSystem,
-  buildWildlife,
-  updateWildlife,
-  BloomPass,
 } from './vfx.mjs';
 import { iconEl, renderAtlas } from './icons.mjs';
 import { Sound } from './sound.mjs';
@@ -72,7 +74,7 @@ if (incoming?.v !== 1 || !Array.isArray(incoming.p) || !Array.isArray(incoming.d
 if (read(PREF)) Object.assign(s.settings, read(PREF));
 if (matchMedia('(prefers-reduced-motion: reduce)').matches && !read(PREF)) s.settings.quiet = true;
 
-const canvas = $('view'), sound = new Sound(), rand = rng(7314);
+const canvas = $('view'), hurtEl = $('hurt-vignette'), sound = new Sound(), rand = rng(7314);
 let renderer;
 try {
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -86,10 +88,9 @@ renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.type = T.PCFShadowMap;
 
 const envMaps = createEnvMaps(renderer);
-const bloom = new BloomPass(renderer);
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(66, 1, 0.08, 490);
@@ -121,7 +122,7 @@ scene.fog = new T.FogExp2(0x91a69d, 0.0072);
 const lookLight = new T.PointLight(0xffdf93, 0, 28, 1.45);
 scene.add(lookLight);
 
-const lightPool = new PointLightPool(scene, 5);
+const lightPool = new PointLightPool(scene, 2);
 lightPool.anchors = lightAnchors;
 
 const layerGroups = new Map();
@@ -132,16 +133,20 @@ const objects = [];
 const enemies = [];
 const collision = [];
 const people = [];
-let wildlife = [];
+let riverMesh = null;
+let wildlifeSys = null;
+let persistentNodes = [];
+let dormantNodes = [];
 
 const pxz = (i, dx = 0, dz = 0) => [R[i].x + dx, R[i].z + dz, i === 5 ? 1 : i === 9 ? 2 : 0];
 const ui = { panel: '', photo: false, ban: 0, last: null };
 let started = false, layer = 0, current = 0, x = 5, z = 18, y = ground(x, z), yaw = 0, pitch = 0, vy = 0, grounded = true;
 let elapsed = 0, clock = 11.3, phase = 0, focus = null, enemy = null, lightTime = 0, cooldown = 0, flash = 0, dodge = 0;
-let guard = false, walkBeat = 0, heat = 0, waypoint = null, trade = null, paused = false, w = 0, h = 0, hurtFlash = 0, smokeTimer = 0;
+let guard = false, walkBeat = 0, heat = 0, waypoint = null, trade = null, paused = false, w = 0, h = 0, hurtFlash = 0, smokeTimer = 0, movingHoriz = 0;
 const respawn = { x: 5, z: 18, l: 0 };
 const keys = new Set();
 const forward = new T.Vector3(), pos = new T.Vector3(), sunDirVec = new T.Vector3(), moonDirVec = new T.Vector3();
+const TMP_NIGHT_TOP = new T.Color(0x181f44), TMP_NIGHT_LOW = new T.Color(0x273552);
 
 const gOf = (l) => {
   if (!layerGroups.has(l)) { const g = new T.Group(); scene.add(g); layerGroups.set(l, g); }
@@ -172,6 +177,9 @@ function at(i, k, n, dx, dz, extra = {}) {
   } else {
     const mk = ['exit', 'sky', 'interior'].includes(k) ? 'portal' : k === 'resource' ? 'plant' : k === 'cache' ? 'supply' : k === 'site' ? 'site' : k;
     o.mesh = marker(g, r.accent, X, Y, Z, mk, i);
+    if (['record', 'secret', 'resource', 'cache', 'exit', 'sky', 'interior', 'star'].includes(k)) {
+      o.mesh.userData.noMerge = true;
+    }
   }
   objects.push(o);
   return o;
@@ -181,6 +189,7 @@ function indoor(l, k, n, ix, iz, extra = {}) {
   const i = D[l - 3][0];
   const o = { i, id: 'inside-' + l + '-' + k, n, k, x: ix, z: iz, l, y: 0, available: () => true, ...extra };
   o.mesh = marker(gOf(l), R[i].accent, ix, 0, iz, k === 'exit' ? 'portal' : k === 'cache' ? 'supply' : k, i);
+  o.mesh.userData.noMerge = true;
   objects.push(o);
   return o;
 }
@@ -284,7 +293,18 @@ function populate() {
   waterMeshes.push({ m: cWater, l: 0, i: 8, x: cX, z: cZ, y: cY + 0.24, sx: 1.95, sz: 13.4 });
   regionOf(8).add(canal);
 
-  wildlife = buildWildlife(regionOf);
+  riverMesh = buildRiver(gOf(0));
+  buildWaymarkers(gOf(0));
+  wildlifeSys = new WildlifeSystem(scene);
+
+  for (let i = 0; i < R.length; i++) mergeStatic(regionOf(i));
+  for (let l = 3; l < 9; l++) mergeStatic(gOf(l));
+  persistentNodes = [];
+  dormantNodes = [];
+  scene.traverse((n) => {
+    if (n.userData.persistent !== undefined) persistentNodes.push(n);
+    if (n.userData.dormant !== undefined) dormantNodes.push(n);
+  });
 }
 populate();
 
@@ -322,7 +342,7 @@ function discover(i, show = true) {
 
 function showLayers() {
   for (const [l, g] of layerGroups) g.visible = l === layer;
-  const cullDist = s.settings.quality === 'high' ? 195 : 155;
+  const cullDist = s.settings.quality === 'high' ? 112 : 96;
   for (const [i, g] of regionGroups) {
     const [X, Z, L] = center(i);
     g.visible = L === layer && dist(x, z, X, Z) < cullDist;
@@ -330,12 +350,18 @@ function showLayers() {
   for (const [i, lod] of distantLods) {
     lod.visible = layer === 0 && !regionOf(i).visible;
   }
-  scene.environment = layer === 1 ? envMaps.deep : layer === 2 ? envMaps.astral : layer >= 3 ? envMaps.interior : envMaps.day;
+  sun.castShadow = s.settings.quality === 'high' && layer === 0;
+  sky.visible = layer === 0 || layer === 2;
+  scene.environment = layer === 0 ? envMaps.day : layer === 2 ? envMaps.astral : null;
   scene.environmentIntensity = layer === 0 ? 0.72 : 0.65;
-  scene.traverse((n) => {
-    if (n.userData.persistent !== undefined) n.visible = have(s, n.userData.persistent);
-    if (n.userData.dormant !== undefined) n.visible = !have(s, n.userData.dormant);
-  });
+  for (let k = 0; k < persistentNodes.length; k++) {
+    const n = persistentNodes[k];
+    n.visible = have(s, n.userData.persistent);
+  }
+  for (let k = 0; k < dormantNodes.length; k++) {
+    const n = dormantNodes[k];
+    n.visible = !have(s, n.userData.dormant);
+  }
 }
 
 function eventMechanism(o, idx) {
@@ -510,161 +536,191 @@ function reset(t = 'Back at the last safe place.') {
 
 const pressed = (k) => keys.has(k);
 
-function updateWorld(dt) {
+function stepSim(dt) {
   elapsed += dt;
   if (!ui.panel) phase += dt;
   clock = (clock + dt * (ui.panel ? 0 : 0.072)) % 24;
+
+  if (!started || ui.panel || paused) {
+    movingHoriz = 0;
+    return;
+  }
+
+  const oldX = x, oldZ = z;
+  if (pressed('q')) yaw -= dt * 1.70;
+  if (pressed('c')) yaw += dt * 1.70;
+  if (pressed('pageup')) pitch = Math.min(1.42, pitch + dt * 1.4);
+  if (pressed('pagedown')) pitch = Math.max(-1.42, pitch - dt * 1.4);
+  const fw = (pressed('w') || pressed('arrowup') ? 1 : 0) - (pressed('s') || pressed('arrowdown') ? 1 : 0);
+  const side = (pressed('d') || pressed('arrowright') ? 1 : 0) - (pressed('a') || pressed('arrowleft') ? 1 : 0);
+  const move = Math.hypot(fw, side) || 1;
+  const sprint = pressed('shift') && s.st > 3 && fw > 0;
+  const pond = waterMeshes.find((o) => o.l === layer && ((x - o.x) / o.sx) ** 2 + ((z - o.z) / o.sz) ** 2 < 0.88 && !(o.i === 3 && have(s, 3)));
+  const sw = pond && pond.i !== 4;
+  const v = ((sprint ? 12.8 : 7.7) + s.paths[2] * 0.9) * (sw ? 0.53 : 1) + (dodge > 0 ? 15 : 0);
+  const aa = ((Math.sin(yaw) * fw + Math.cos(yaw) * side) * v * dt) / move;
+  const bb = ((-Math.cos(yaw) * fw + Math.sin(yaw) * side) * v * dt) / move;
+  if (safe(x + aa, z, layer) && !collides(x + aa, z)) x += aa;
+  if (safe(x, z + bb, layer) && !collides(x, z + bb)) z += bb;
+  if (sprint && fw) s.st = Math.max(0, s.st - dt * 13);
+  else s.st = Math.min(100, s.st + dt * (15 + s.paths[2] * 3));
+
+  let onBridge = false;
+  let g = ground(x, z, layer);
+  if (layer === 0) {
+    for (const bz of [-72, -2, 92]) {
+      if (Math.abs(z - bz) < 2.1) {
+        const rx = riverX(bz);
+        if (Math.abs(x - rx) < 9.8) {
+          onBridge = true;
+          const by = Math.max(ground(rx - 8, bz, 0), ground(rx + 8, bz, 0)) + 0.15;
+          const archY = Math.cos(Math.min(1, Math.abs(x - rx) / 8.4) * (Math.PI * 0.45)) * 1.1 - 0.18;
+          g = Math.max(g, by + archY);
+          break;
+        }
+      }
+    }
+  }
+  if (grounded && y < g + 0.4) y = g;
+  vy -= dt * 23;
+  y += dt * vy;
+  if (y <= g) { y = g; vy = 0; grounded = true; } else grounded = false;
+  if (sw) { y = Math.max(y, pond.y - 0.86); if (pressed(' ')) y = Math.min(pond.y + 0.12, y + dt * 2); }
+  else if (!onBridge && layer === 0 && z > -175 && z < 185 && riverDist(x, z) < 6.8) {
+    const rx = riverX(z);
+    const rw = Math.min(ground(rx, z, 0) + 1.45, Math.min(ground(rx - 8.5, z, 0), ground(rx + 8.5, z, 0)) - 0.25);
+    if (y < rw - 0.82) y = rw - 0.82;
+  }
+
+  movingHoriz = dist(x, z, oldX, oldZ);
+  if (movingHoriz > 0.015 && grounded) {
+    walkBeat += movingHoriz;
+    if (walkBeat > 2.8) { walkBeat = 0; sound.event('step', layer >= 3 ? 10 : current); }
+  }
+  if (pond?.i === 4 && !have(s, 4)) { heat += dt; if (heat > 1) { s.hp -= 6; hurtFlash = 0.45; heat = 0; } }
+  if (s.hp <= 0) reset('You wake at your last safe place. Your quest progress is intact.');
+  const i = zone(x, z, layer);
+  if (i !== current) { current = i; discover(i); showLayers(); }
+
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(pitch, -yaw, 0);
+  camera.position.set(x, y + 1.30 + (s.settings.quiet ? 0 : Math.sin(walkBeat * 2.3) * (movingHoriz > 0.013 ? 0.021 : 0)), z);
+  guard = pressed('r') || actions.block;
+  pos.set(x, y + 1.30, z);
+  camera.getWorldDirection(forward);
+
+  let score = Infinity; focus = null; enemy = null; let enemyScore = Infinity;
+  for (const o of objects) {
+    if (o.l !== layer || (o.k === 'enemy' && o.hp <= 0) || (o.k === 'resource' && s.seen.includes(o.id))) continue;
+    const dx = o.x - x, dz = o.z - z, d = Math.hypot(dx, dz);
+    const align = d > 0.01 ? (dx * forward.x + dz * forward.z) / d : 1;
+    if (d < 7.3 && (d < 1.75 || align > 0.49) && d - align * 2 < score) { score = d - align * 2; focus = o; }
+    if (o.k === 'enemy' && d < 23 && align > 0.55 && d - align * 3 < enemyScore) { enemy = o; enemyScore = d - align * 3; }
+  }
+
+  for (const o of enemies) {
+    if (o.l !== layer) continue;
+    o.mesh.visible = o.hp > 0 && !(o.boss && s.boss.includes(o.i)) && !s.seen.includes(o.id + '-loot');
+    if (!o.mesh.visible) continue;
+    const d = dist(x, z, o.x, o.z);
+    if (d > 34) continue;
+    o.attack -= dt; o.stun = (o.stun || 0) - dt;
+    if (o.wind) {
+      o.wind -= dt;
+      if (o.wind <= 0) {
+        o.wind = 0; o.attack = o.boss ? 1.18 : 1.54;
+        if (d < (o.type === 'ranged' || o.type === 'magic' ? 18 : 3.55) && dodge <= 0) {
+          const n = o.boss ? 12 + o.i * 0.6 : 10;
+          s.hp -= guard ? Math.max(1, n * 0.20 - s.paths[0]) : n * (s.equipment[1] === 1 ? 0.73 : 1);
+          if (guard) { s.st = Math.max(0, s.st - 8); sound.event('block'); }
+          else { sound.event('hit'); hurtFlash = 0.75; }
+          if (!guard && d > 0.05 && o.type === 'melee') {
+            const ax = x + ((x - o.x) / d) * 0.42, az = z + ((z - o.z) / d) * 0.42;
+            if (safe(ax, az, layer) && !collides(ax, az)) { x = ax; z = az; }
+          }
+          if (!s.settings.quiet) vfx.spawnRing(x, y + 1, z, guard ? 0xffe49c : 0xe75c68, 1.0, 0.45);
+        }
+      }
+    } else if (o.stun <= 0 && d < 23) {
+      if (d > (o.type === 'ranged' || o.type === 'magic' ? 10.5 : 2.35)) {
+        const speed = (o.boss ? 2.5 : 2.8) * dt, qx = o.x + ((x - o.x) / d) * speed, qz = o.z + ((z - o.z) / d) * speed;
+        if (safe(qx, qz, layer) && !collides(qx, qz) && dist(qx, qz, ...o.home) < 28) { o.x = qx; o.z = qz; }
+      } else if (o.attack < 0) {
+        o.wind = o.boss ? 0.95 : 0.76;
+        if (!s.settings.quiet) vfx.spawnTelegraph(o.x, ground(o.x, o.z, layer), o.z, o.boss ? 3.5 : 2.2, o.wind);
+        sound.tone(124, 0.68, 0.18, 'triangle', 0, 'sfx', 70);
+      }
+    }
+    o.mesh.position.set(o.x, ground(o.x, o.z, layer), o.z);
+    animateEnemy(o, elapsed, x, z);
+  }
+
+  for (const o of objects) {
+    if (o.l !== layer || !o.mesh) continue;
+    if (o.k === 'record' || o.k === 'secret' || o.k === 'resource') {
+      o.mesh.visible = o.available() && (o.k !== 'resource' || !s.seen.includes(o.id));
+    }
+    if (o.k === 'cache' && o.mesh.userData.chestLid) {
+      o.mesh.userData.chestLid.rotation.x = s.seen.includes(o.id) ? -1.25 : 0;
+    }
+    if (o.k === 'npc' && dist(x, z, o.x, o.z) < 65) {
+      const h0 = (clock + o.i * 0.65) % 24;
+      const phaseName = h0 < 6 || h0 > 20 ? 'resting' : h0 < 10 ? 'opening shop' : h0 < 17 ? 'at work' : 'walking home';
+      o.routine = phaseName;
+      const t = elapsed * 0.111 + o.i;
+      const rad = phaseName === 'resting' ? 0.48 : phaseName === 'at work' ? 1.8 : 3.4;
+      const X = o.base[0] + Math.sin(t) * rad, Z = o.base[1] + Math.cos(t * 0.93) * rad * 0.78;
+      o.x = X; o.z = Z;
+      o.mesh.position.set(X, ground(X, Z, layer), Z);
+      animateNPC(o, dt, elapsed, x, z);
+    }
+  }
+
+  s.mp = Math.min(100, s.mp + dt * (10 + s.paths[1] * 2));
+  lightTime = Math.max(0, lightTime - dt);
+  cooldown = Math.max(0, cooldown - dt);
+  flash = Math.max(0, flash - dt);
+  dodge = Math.max(0, dodge - dt);
+}
+
+function stepVisuals(dt) {
   windUniforms.uWindTime.value = phase;
   windUniforms.uWindAmp.value = s.settings.quiet ? 0 : 1;
   vortexUniforms.uTime.value = phase;
   hurtFlash = Math.max(0, hurtFlash - dt * 2.1);
+  if (hurtEl) hurtEl.style.opacity = s.settings.quiet ? '0' : String(clamp(hurtFlash, 0, 1));
 
-  let movingHoriz = 0;
   if (!started) {
     const ang = s.settings.quiet ? 0 : 0.067 * Math.sin(elapsed * 0.34);
-    camera.position.set(12 + ang * 35, ground(12, 30) + 10.4, 34 + ang * 7);
-    camera.lookAt(0, ground(0, 0) + 6.1, -7);
-  } else if (!ui.panel && !paused) {
-    const oldX = x, oldZ = z;
-    if (pressed('q')) yaw -= dt * 1.70;
-    if (pressed('c')) yaw += dt * 1.70;
-    if (pressed('pageup')) pitch = Math.min(1.42, pitch + dt * 1.4);
-    if (pressed('pagedown')) pitch = Math.max(-1.42, pitch - dt * 1.4);
-    const fw = (pressed('w') || pressed('arrowup') ? 1 : 0) - (pressed('s') || pressed('arrowdown') ? 1 : 0);
-    const side = (pressed('d') || pressed('arrowright') ? 1 : 0) - (pressed('a') || pressed('arrowleft') ? 1 : 0);
-    const move = Math.hypot(fw, side) || 1;
-    const sprint = pressed('shift') && s.st > 3 && fw > 0;
-    const pond = waterMeshes.find((o) => o.l === layer && ((x - o.x) / o.sx) ** 2 + ((z - o.z) / o.sz) ** 2 < 0.88 && !(o.i === 3 && have(s, 3)));
-    const sw = pond && pond.i !== 4;
-    const v = ((sprint ? 12.8 : 7.7) + s.paths[2] * 0.9) * (sw ? 0.53 : 1) + (dodge > 0 ? 15 : 0);
-    const aa = ((Math.sin(yaw) * fw + Math.cos(yaw) * side) * v * dt) / move;
-    const bb = ((-Math.cos(yaw) * fw + Math.sin(yaw) * side) * v * dt) / move;
-    if (safe(x + aa, z, layer) && !collides(x + aa, z)) x += aa;
-    if (safe(x, z + bb, layer) && !collides(x, z + bb)) z += bb;
-    if (sprint && fw) s.st = Math.max(0, s.st - dt * 13);
-    else s.st = Math.min(100, s.st + dt * (15 + s.paths[2] * 3));
-
-    const g = ground(x, z, layer);
-    if (grounded && y < g + 0.4) y = g;
-    vy -= dt * 23;
-    y += dt * vy;
-    if (y <= g) { y = g; vy = 0; grounded = true; } else grounded = false;
-    if (sw) { y = Math.max(y, pond.y - 0.86); if (pressed(' ')) y = Math.min(pond.y + 0.12, y + dt * 2); }
-    movingHoriz = dist(x, z, oldX, oldZ);
-    if (movingHoriz > 0.015 && grounded) {
-      walkBeat += movingHoriz;
-      if (walkBeat > 2.8) { walkBeat = 0; sound.event('step', layer >= 3 ? 10 : current); }
-    }
-    if (pond?.i === 4 && !have(s, 4)) { heat += dt; if (heat > 1) { s.hp -= 6; hurtFlash = 0.45; heat = 0; } }
-    if (s.hp <= 0) reset('You wake at your last safe place. Your quest progress is intact.');
-    const i = zone(x, z, layer);
-    if (i !== current) { current = i; discover(i); showLayers(); }
-
-    camera.rotation.order = 'YXZ';
-    camera.rotation.set(pitch, -yaw, 0);
-    camera.position.set(x, y + 1.63 + (s.settings.quiet ? 0 : Math.sin(walkBeat * 2.3) * (movingHoriz > 0.013 ? 0.026 : 0)), z);
-    guard = pressed('r') || actions.block;
-    pos.set(x, y + 1.63, z);
-    camera.getWorldDirection(forward);
-
-    let score = Infinity; focus = null; enemy = null; let enemyScore = Infinity;
-    for (const o of objects) {
-      if (o.l !== layer || (o.k === 'enemy' && o.hp <= 0) || (o.k === 'resource' && s.seen.includes(o.id))) continue;
-      const dx = o.x - x, dz = o.z - z, d = Math.hypot(dx, dz);
-      const align = d > 0.01 ? (dx * forward.x + dz * forward.z) / d : 1;
-      if (d < 7.3 && (d < 1.75 || align > 0.49) && d - align * 2 < score) { score = d - align * 2; focus = o; }
-      if (o.k === 'enemy' && d < 23 && align > 0.55 && d - align * 3 < enemyScore) { enemy = o; enemyScore = d - align * 3; }
-    }
-
-    for (const o of enemies) {
-      if (o.l !== layer) continue;
-      o.mesh.visible = o.hp > 0 && !(o.boss && s.boss.includes(o.i)) && !s.seen.includes(o.id + '-loot');
-      if (!o.mesh.visible) continue;
-      const d = dist(x, z, o.x, o.z);
-      if (d > 34) continue;
-      o.attack -= dt; o.stun = (o.stun || 0) - dt;
-      if (o.wind) {
-        o.wind -= dt;
-        if (o.wind <= 0) {
-          o.wind = 0; o.attack = o.boss ? 1.18 : 1.54;
-          if (d < (o.type === 'ranged' || o.type === 'magic' ? 18 : 3.55) && dodge <= 0) {
-            const n = o.boss ? 12 + o.i * 0.6 : 10;
-            s.hp -= guard ? Math.max(1, n * 0.20 - s.paths[0]) : n * (s.equipment[1] === 1 ? 0.73 : 1);
-            if (guard) { s.st = Math.max(0, s.st - 8); sound.event('block'); }
-            else { sound.event('hit'); hurtFlash = 0.75; }
-            if (!guard && d > 0.05 && o.type === 'melee') {
-              const ax = x + ((x - o.x) / d) * 0.42, az = z + ((z - o.z) / d) * 0.42;
-              if (safe(ax, az, layer) && !collides(ax, az)) { x = ax; z = az; }
-            }
-            if (!s.settings.quiet) vfx.spawnRing(x, y + 1, z, guard ? 0xffe49c : 0xe75c68, 1.0, 0.45);
-          }
-        }
-      } else if (o.stun <= 0 && d < 23) {
-        if (d > (o.type === 'ranged' || o.type === 'magic' ? 10.5 : 2.35)) {
-          const speed = (o.boss ? 2.5 : 2.8) * dt, qx = o.x + ((x - o.x) / d) * speed, qz = o.z + ((z - o.z) / d) * speed;
-          if (safe(qx, qz, layer) && !collides(qx, qz) && dist(qx, qz, ...o.home) < 28) { o.x = qx; o.z = qz; }
-        } else if (o.attack < 0) {
-          o.wind = o.boss ? 0.95 : 0.76;
-          if (!s.settings.quiet) vfx.spawnTelegraph(o.x, ground(o.x, o.z, layer), o.z, o.boss ? 3.5 : 2.2, o.wind);
-          sound.tone(124, 0.68, 0.18, 'triangle', 0, 'sfx', 70);
-        }
-      }
-      o.mesh.position.set(o.x, ground(o.x, o.z, layer), o.z);
-      animateEnemy(o, elapsed, x, z);
-    }
-
-    for (const o of objects) {
-      if (o.l !== layer || !o.mesh) continue;
-      if (o.k === 'record' || o.k === 'secret' || o.k === 'resource') {
-        o.mesh.visible = o.available() && (o.k !== 'resource' || !s.seen.includes(o.id));
-      }
-      if (o.k === 'cache' && o.mesh.userData.chestLid) {
-        o.mesh.userData.chestLid.rotation.x = s.seen.includes(o.id) ? -1.25 : 0;
-      }
-      if (o.k === 'npc' && dist(x, z, o.x, o.z) < 65) {
-        const h0 = (clock + o.i * 0.65) % 24;
-        const phaseName = h0 < 6 || h0 > 20 ? 'resting' : h0 < 10 ? 'opening shop' : h0 < 17 ? 'at work' : 'walking home';
-        o.routine = phaseName;
-        const t = elapsed * 0.111 + o.i;
-        const rad = phaseName === 'resting' ? 0.48 : phaseName === 'at work' ? 1.8 : 3.4;
-        const X = o.base[0] + Math.sin(t) * rad, Z = o.base[1] + Math.cos(t * 0.93) * rad * 0.78;
-        o.x = X; o.z = Z;
-        o.mesh.position.set(X, ground(X, Z, layer), Z);
-        animateNPC(o, dt, elapsed, x, z);
-      }
-    }
-
-    s.mp = Math.min(100, s.mp + dt * (10 + s.paths[1] * 2));
-    lightTime = Math.max(0, lightTime - dt);
-    cooldown = Math.max(0, cooldown - dt);
-    flash = Math.max(0, flash - dt);
-    dodge = Math.max(0, dodge - dt);
+    camera.position.set(12 + ang * 35, ground(12, 30) + 8.6, 34 + ang * 7);
+    camera.lookAt(0, ground(0, 0) + 5.6, -7);
   }
 
-  // #20 Weather & Wildlife
-  weatherSys.update(current, layer, elapsed, camera.position, s.settings.quiet);
-  updateWildlife(wildlife, layer, elapsed, s.settings.quiet);
+  // #20 GPU Weather & Museum Wildlife
+  const skyBright = Math.max(0, Math.sin(((clock - 6) * Math.PI) / 12));
+  weatherSys.update(current, layer, elapsed, camera.position, s.settings.quiet, h);
+  if (wildlifeSys) wildlifeSys.update(layer, elapsed, dt, camera.position, s.settings.quiet, skyBright);
 
-  // Subtle chimney smoke puffs in settlements
+  // Soft sprite chimney smoke puffs in settlements
   smokeTimer += dt;
   if (smokeTimer > 0.95 && layer === 0 && !s.settings.quiet) {
     smokeTimer = 0;
     for (const sm of smokeAnchors) {
       if (dist(camera.position.x, camera.position.z, sm.x, sm.z) < 55) {
-        vfx.spawnRing(sm.x, sm.y + 0.3, sm.z, 0xd8cfc4, 0.55, 1.4);
+        vfx.spawnSmoke(sm.x, sm.y + 0.3, sm.z);
       }
     }
   }
 
-  // #17 Dynamic Sky, Sun/Moon Arc & Fog
+  // #17 Dynamic Sky, Sun/Moon Arc & Fog (zero per-frame Color allocations)
   const cur = R[current];
-  const night = (1 - Math.max(0, Math.sin(((clock - 6) * Math.PI) / 12))) * 0.64;
+  const night = (1 - skyBright) * 0.64;
   const dayPhase = ((clock - 6) / 12) * Math.PI;
   sunDirVec.set(-0.62 * Math.sin(dayPhase) - 0.34 * Math.cos(dayPhase), Math.max(0.08, Math.sin(dayPhase) * 0.58), -0.66).normalize();
   moonDirVec.set(-sunDirVec.x, Math.max(0.18, -Math.sin(dayPhase) * 0.62 + 0.32), -sunDirVec.z).normalize();
 
-  skyUni.top.value.set(cur.sky).lerp(new T.Color(0x181f44), layer === 1 ? 0.8 : layer === 2 ? 0.6 : night);
-  skyUni.low.value.set(cur.light).lerp(new T.Color(0x273552), layer === 1 ? 0.8 : layer === 2 ? 0.57 : night * 0.8);
+  skyUni.top.value.set(cur.sky).lerp(TMP_NIGHT_TOP, layer === 1 ? 0.8 : layer === 2 ? 0.6 : night);
+  skyUni.low.value.set(cur.light).lerp(TMP_NIGHT_LOW, layer === 1 ? 0.8 : layer === 2 ? 0.57 : night * 0.8);
   skyUni.stars.value = layer === 2 ? 0.92 : layer === 1 ? 0 : Math.min(1, night * 1.25);
   skyUni.glow.value = layer === 0 ? Math.max(0.05, 1 - night * 1.15) : 0;
   skyUni.t.value = s.settings.quiet ? 0 : elapsed;
@@ -681,17 +737,20 @@ function updateWorld(dt) {
   scene.fog.color.copy(skyUni.low.value).lerp(skyUni.top.value, 0.5);
   scene.fog.density = layer === 1 ? 0.016 : layer === 2 ? 0.0040 : layer >= 3 ? 0.017 : current === 3 ? 0.0085 : 0.0044;
 
-  // Sync shadow-casting sun to player & time-of-day
+  // Sync texel-snapped shadow-casting sun to player & time-of-day
   const activeSunDir = night > 0.45 && layer === 0 ? moonDirVec : sunDirVec;
   const focusPt = started ? pos : camera.position;
-  sun.target.position.set(focusPt.x, Math.max(0, focusPt.y - 2), focusPt.z);
-  sun.position.set(focusPt.x + activeSunDir.x * 74, focusPt.y + activeSunDir.y * 74 + 12, focusPt.z + activeSunDir.z * 74);
+  const sx = Math.round(focusPt.x / 1.5) * 1.5;
+  const sy = Math.round(Math.max(0, focusPt.y - 2) / 1.5) * 1.5;
+  const sz = Math.round(focusPt.z / 1.5) * 1.5;
+  sun.target.position.set(sx, sy, sz);
+  sun.position.set(sx + activeSunDir.x * 74, sy + activeSunDir.y * 74 + 12, sz + activeSunDir.z * 74);
   sun.color.setHex(night > 0.45 && layer === 0 ? 0xa4bce0 : clock < 9 || clock > 17.5 ? 0xffbf7d : 0xffebd0);
 
   ambient.intensity = layer >= 1 ? 1.38 : 1.55 - night * 0.74;
   sun.intensity = layer === 1 || layer >= 3 ? 0.72 : 2.15 - night * 1.35;
 
-  // Forward-offset Light spell point light (avoids washing out viewmodel sword)
+  // Forward-offset Light spell point light
   camera.getWorldDirection(forward);
   lookLight.position.copy(camera.position).addScaledVector(forward, 1.65);
   lookLight.intensity = lightTime > 0 ? 18 : layer >= 3 ? 10 : 0;
@@ -704,6 +763,9 @@ function updateWorld(dt) {
       o.m.material.uniforms.phase.value = s.settings.quiet ? 0 : phase;
       o.m.visible = !(o.i === 3 && have(s, 3));
     }
+  }
+  if (riverMesh && layer === 0) {
+    riverMesh.material.uniforms.phase.value = s.settings.quiet ? 0 : phase;
   }
   for (const { i, anim } of landmarks) {
     if (!regionOf(i).visible) continue;
@@ -1027,7 +1089,7 @@ function changeSettings() {
   document.body.classList.toggle('quiet', s.settings.quiet);
   renderer.toneMappingExposure = s.settings.quiet ? 1.05 : 1.15;
   renderer.shadowMap.enabled = s.settings.quality === 'high';
-  sun.castShadow = s.settings.quality === 'high';
+  sun.castShadow = s.settings.quality === 'high' && layer === 0;
   resize();
   showLayers();
   if (started) save();
@@ -1073,7 +1135,6 @@ function resize() {
   const dpr = Math.min(devicePixelRatio, s.settings.quality === 'high' ? 1.5 : 0.83);
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
-  bloom.resize(w, h, dpr);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
@@ -1179,12 +1240,14 @@ document.querySelectorAll('[data-action]').forEach((b) => (b.onclick = () => {
 let last = 0, acc = 0, updateHud = 0, lastSave = 0;
 function frame(t) {
   if (!last) last = t;
-  acc += Math.min(0.08, (t - last) / 1000);
+  const rawDt = Math.min(0.08, (t - last) / 1000);
+  acc += rawDt;
   last = t;
-  while (acc >= 1 / 60) { updateWorld(1 / 60); acc -= 1 / 60; }
+  while (acc >= 1 / 60) { stepSim(1 / 60); acc -= 1 / 60; }
+  stepVisuals(rawDt);
   if (started && t - updateHud > 110) { maintainHud(); updateHud = t; }
   if (started && t - lastSave > 17000) { save(); lastSave = t; }
-  bloom.render(scene, camera, s.settings.quality === 'high' && !s.settings.quiet, s.settings.quiet ? 0 : hurtFlash);
+  renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1195,7 +1258,7 @@ if (new URLSearchParams(location.search).get('qa') === '1') {
     pose: () => ({ x, y, z, yaw, layer, current, focus: focus?.id }),
     world: () => objects.map((o) => ({ id: o.id, k: o.k, x: o.x, z: o.z, l: o.l, i: o.i, n: o.n })),
     near(id) { const o = objects.find((q) => q.id === id); if (!o) throw new Error(id); jumpTo(o.x, o.z + 2.8, o.l, false); yaw = 0; },
-    settle(t) { for (let i = 0; i < t; i++) updateWorld(1 / 60); maintainHud(); },
+    settle(t) { for (let i = 0; i < t; i++) stepSim(1 / 60); stepVisuals(Math.max(1 / 60, t / 60)); maintainHud(); },
     get counts() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, objects: objects.length, audio: sound.ctx?.state }; },
     visible: (n) => Boolean(scene.getObjectByName(n)?.visible),
     safe,

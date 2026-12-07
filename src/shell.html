@@ -86,9 +86,10 @@ label.row input[type=range]{width:42%}
 .photo-back{display:none;position:absolute;top:14px;right:14px}
 .quiet .bar span,.quiet .boss-track span{transition:none}
 .quiet .thread-flow{animation:none}
+#hurt-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 50%,rgba(195,28,32,0.58) 100%);opacity:0;transition:opacity .08s}
 @media(pointer:coarse){#touch:not(.hide){display:block}.hud-top{top:8px;left:8px;right:8px}.hud-bottom{left:8px;right:8px;bottom:8px}#cues{display:none}button{min-height:37px}}
 @media(max-width:620px){.region{font-size:1.07rem}.hud-top .plate{max-width:48vw}.sigil{width:58px;height:58px}.minor{font-size:.69rem}.banner{top:26%}.card h2{font-size:1.72rem}#bossbar{top:96px;width:min(380px,90vw)}}
-</style></head><body><canvas id="view" aria-label="First-person view of The Tenfold Realm"></canvas><main id="title"><div class="title-inner">
+</style></head><body><canvas id="view" aria-label="First-person view of The Tenfold Realm"></canvas><div id="hurt-vignette" aria-hidden="true"></div><main id="title"><div class="title-inner">
 <svg class="sigil" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="31"/><path d="M50 2V98M2 50H98M19 19l62 62m0-62L19 81M50 20l29 50H21zM50 81L21 30h58z"/><circle cx="50" cy="50" r="5"/></svg>
 <div class="eyebrow">Stinky Weasel Productions · A Chronicle</div><h1><span>The Tenfold</span>Realm</h1><div class="rule"></div>
 <p class="sub">Ten landscapes. One ancient instrument.<br>Something under the mill has begun to sing.</p>

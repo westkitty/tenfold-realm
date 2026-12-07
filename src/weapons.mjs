@@ -20,7 +20,8 @@ export function createViewmodel(camera) {
   root.add(rightHand);
 
   const leftHand = new T.Group();
-  leftHand.position.set(-0.36, -0.19, -0.68);
+  leftHand.position.set(-0.44, -0.36, -0.68);
+  leftHand.scale.setScalar(0.56);
   root.add(leftHand);
 
   const addM = (parent, geo, c, opts, px = 0, py = 0, pz = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => {
@@ -75,25 +76,33 @@ export function createViewmodel(camera) {
   addM(arrow, new T.ConeGeometry(0.024, 0.09, 4), 0xc5ced2, { kind: 'steel' }, 0, -0.35, 0, 1, 1, 1, Math.PI);
   addM(arrow, new T.BoxGeometry(0.055, 0.11, 0.005), 0xd8624b, { kind: 'fabric' }, 0, 0.27, 0);
 
-  // 4. Left-hand Arcane Spell Tuning Ring
-  const spellRing = new T.Mesh(
-    new T.TorusGeometry(0.085, 0.012, 7, 28),
-    mat(0xd8ad62, { kind: 'bronze', glow: 0.3 })
-  );
+  // 4. Left-hand Compact Engraved Bronze Astrolabe Sigil (tucked at lower-left)
+  const spellRing = new T.Group();
   leftHand.add(spellRing);
+  spellRing.add(
+    new T.Mesh(
+      new T.TorusGeometry(0.088, 0.009, 7, 26),
+      mat(0xc99c58, { kind: 'bronze', glow: 0.25 })
+    )
+  );
+  const innerGimbal = new T.Mesh(
+    new T.TorusGeometry(0.062, 0.006, 6, 20),
+    mat(0xd8b16e, { kind: 'bronze', glow: 0.2 })
+  );
+  innerGimbal.rotation.y = Math.PI / 3;
+  spellRing.add(innerGimbal);
+
   const spellCrystal = new T.Mesh(
-    makeCrystalShaftGeo(6, 0.65, 0.08),
-    new T.MeshStandardMaterial({
+    makeCrystalShaftGeo(6, 0.62, 0.08),
+    new T.MeshLambertMaterial({
       color: 0xff906b,
       emissive: 0xff906b,
-      emissiveIntensity: 0.65,
-      roughness: 0.16,
-      metalness: 0.12,
+      emissiveIntensity: 0.55,
       flatShading: true,
     })
   );
-  spellCrystal.scale.set(0.085, 0.12, 0.085);
-  spellCrystal.position.set(0, -0.06, 0);
+  spellCrystal.scale.set(0.062, 0.088, 0.062);
+  spellCrystal.position.set(0, 0, 0);
   leftHand.add(spellCrystal);
 
   return {
@@ -106,6 +115,7 @@ export function createViewmodel(camera) {
     bowString,
     arrow,
     spellRing,
+    innerGimbal,
     spellCrystal,
     lastSpell: -1,
     castFlare: 0,
@@ -123,9 +133,9 @@ export function updateViewmodel(vm, opts, dt, elapsed) {
 
   if (vm.lastSpell !== spellIndex) {
     vm.lastSpell = spellIndex;
-    const col = new T.Color(SPELLS[spellIndex][1]);
-    vm.spellCrystal.material.color.copy(col);
-    vm.spellCrystal.material.emissive.copy(col);
+    vm.castFlare = Math.max(vm.castFlare, 0.72);
+    vm.spellCrystal.material.color.set(SPELLS[spellIndex][1]);
+    vm.spellCrystal.material.emissive.set(SPELLS[spellIndex][1]);
   }
 
   const bobX = quiet ? 0 : Math.cos(walkBeat * 1.15) * (moving ? 0.014 : 0.002);
@@ -143,12 +153,15 @@ export function updateViewmodel(vm, opts, dt, elapsed) {
     vm.rightHand.rotation.set(-0.14 + swing * 1.05, 0.14 - swing * 0.45, -0.34 - swing * 0.72 + (guard ? 0.58 : 0));
   }
 
-  // Left-hand arcane focus idle orbit & cast pulse (above bottom-left HUD)
+  // Left-hand astrolabe sigil hidden when idle (prevents HUD overlap), lifts cleanly on cast/switch
   vm.castFlare = Math.max(0, vm.castFlare - dt * 2.5);
   const flare = vm.castFlare;
-  vm.leftHand.position.set(-0.34 - bobX * 0.7, -0.12 + bobY * 0.8 + flare * 0.07, -0.68 - flare * 0.1);
-  vm.spellRing.rotation.z = quiet ? 0.2 : elapsed * (0.85 + flare * 5.0);
-  vm.spellRing.rotation.x = 0.35 + Math.sin(elapsed * 1.4) * 0.12;
-  vm.spellCrystal.rotation.y = quiet ? 0 : elapsed * (1.6 + flare * 7.0);
-  vm.spellCrystal.material.emissiveIntensity = 0.52 + flare * 1.05;
+  vm.leftHand.visible = flare > 0.015;
+  vm.leftHand.position.set(-0.38 + flare * 0.04 - bobX * 0.4, -0.34 + flare * 0.17 + bobY * 0.6, -0.68 - flare * 0.06);
+  vm.leftHand.scale.setScalar(0.48 + flare * 0.24);
+  vm.spellRing.rotation.z = quiet ? 0.2 : elapsed * (0.75 + flare * 4.5);
+  vm.spellRing.rotation.x = 0.35 + Math.sin(elapsed * 1.3) * 0.12;
+  vm.innerGimbal.rotation.x = quiet ? 0.4 : elapsed * (1.1 + flare * 3.8);
+  vm.spellCrystal.rotation.y = quiet ? 0 : elapsed * (1.4 + flare * 6.5);
+  vm.spellCrystal.material.emissiveIntensity = 0.48 + flare * 0.95;
 }

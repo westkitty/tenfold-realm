@@ -161,35 +161,83 @@ export const CRYSTAL_CLUSTERS = [
   makeCrystalCluster([[0, 0, -0.05, 0.04, 0.68, 1.25], [0.28, 0.04, 0.12, -0.36, 0.45, 0.88], [-0.26, 0.08, 0.16, 0.34, 0.42, 0.8], [0, -0.28, -0.38, 0, 0.38, 0.72], [0.16, 0.22, 0.32, -0.22, 0.3, 0.55]]),
 ];
 
-// #7 Crossed curved multi-blade grass tuft (base y=0, height ~1)
+// #7 Crossed curved multi-blade grass tuft (base y=0, height ~1, upward-biased sunlit normals)
 function makeGrassTuft() {
   const blades = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + (i % 2) * 0.25;
-    const lean = 0.34 + (i % 3) * 0.1;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + (i % 2) * 0.32;
+    const lean = 0.38 + (i % 3) * 0.12;
     const h = 0.78 + (i % 3) * 0.12;
-    const w0 = 0.14, w1 = 0.085;
+    const w0 = 0.16, w1 = 0.095;
     const p = [
       -w0, 0, 0,  w0, 0, 0,  w1, h * 0.55, lean * 0.4,
       -w0, 0, 0,  w1, h * 0.55, lean * 0.4, -w1, h * 0.55, lean * 0.4,
       -w1, h * 0.55, lean * 0.4, w1, h * 0.55, lean * 0.4, 0, h, lean,
     ];
     const c = [
-      0.68, 0.68, 0.66,  0.68, 0.68, 0.66,  0.92, 0.94, 0.88,
-      0.68, 0.68, 0.66,  0.92, 0.94, 0.88,  0.92, 0.94, 0.88,
-      0.92, 0.94, 0.88,  0.92, 0.94, 0.88,  1.12, 1.14, 1.04,
+      0.84, 0.86, 0.80,  0.84, 0.86, 0.80,  1.02, 1.04, 0.96,
+      0.84, 0.86, 0.80,  1.02, 1.04, 0.96,  1.02, 1.04, 0.96,
+      1.02, 1.04, 0.96,  1.02, 1.04, 0.96,  1.18, 1.20, 1.08,
     ];
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
     g.computeVertexNormals();
     g.rotateY(a);
-    g.translate(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12);
+    g.translate(Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14);
     blades.push(g);
   }
-  return mergeGeos(blades);
+  const merged = mergeGeos(blades);
+  const norm = merged.attributes.normal;
+  for (let i = 0; i < norm.count; i++) {
+    const nx = norm.getX(i) * 0.28, ny = Math.max(0.82, Math.abs(norm.getY(i)) * 0.4 + 0.78), nz = norm.getZ(i) * 0.28;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    norm.setXYZ(i, nx / len, ny / len, nz / len);
+  }
+  return merged;
 }
 export const GRASS_TUFT = makeGrassTuft();
+
+// Prehistoric arching fern clump raided from Museum of Me w02Flora.ts
+function makeFernFrond(segments = 4) {
+  const pos = [], col = [];
+  const base = new T.Color(0x3a6c34), tip = new T.Color(0x94d16f), tmp = new T.Color();
+  const spine = (s) => [s, Math.sin(s * Math.PI * 0.85) * 0.34 - s * s * 0.38, 0];
+  const push = (v, t) => { pos.push(v[0], v[1], v[2]); tmp.copy(base).lerp(tip, t); col.push(tmp.r, tmp.g, tmp.b); };
+  for (let i = 0; i < segments; i++) {
+    const s0 = i / segments, s1 = (i + 1) / segments;
+    const a = spine(s0), b = spine(s1);
+    const width = 0.22 * Math.sin(Math.PI * Math.min(1, s0 * 1.15 + 0.08));
+    for (const side of [-1, 1]) {
+      const leaf = [(s0 + s1) * 0.5 + 0.04, a[1] - 0.02, side * width];
+      push(a, s0); push(b, s1); push(leaf, s0 + 0.1);
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+function makeFernClump() {
+  const fronds = [];
+  for (let i = 0; i < 5; i++) {
+    const f = makeFernFrond(4);
+    f.rotateZ(0.28 + (i % 2) * 0.14);
+    f.rotateY((i / 5) * Math.PI * 2);
+    f.translate(0, 0.06, 0);
+    fronds.push(f);
+  }
+  const merged = mergeGeos(fronds);
+  const norm = merged.attributes.normal;
+  for (let i = 0; i < norm.count; i++) {
+    const nx = norm.getX(i) * 0.25, ny = Math.max(0.86, Math.abs(norm.getY(i)) * 0.35 + 0.80), nz = norm.getZ(i) * 0.25;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    norm.setXYZ(i, nx / len, ny / len, nz / len);
+  }
+  return merged;
+}
+export const FERN_CLUMP = makeFernClump();
 
 // #7 Golden Sungrain wheat sheaf (base y=0, height ~1.05)
 function makeWheatSheaf() {
@@ -386,19 +434,24 @@ void main(){
   });
 }
 
+const CONTACT_SHADOW_GEO = new T.PlaneGeometry(1, 1);
+const CONTACT_SHADOW_MATS = new Map();
 export function makeContactShadow(radius = 1, opacity = 0.52) {
-  const m = new T.Mesh(
-    new T.PlaneGeometry(radius * 2, radius * 2),
-    new T.MeshBasicMaterial({
+  let mat = CONTACT_SHADOW_MATS.get(opacity);
+  if (!mat) {
+    mat = new T.MeshBasicMaterial({
       map: contactShadowTex(),
       transparent: true,
       opacity,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    })
-  );
+    });
+    CONTACT_SHADOW_MATS.set(opacity, mat);
+  }
+  const m = new T.Mesh(CONTACT_SHADOW_GEO, mat);
   m.rotation.x = -Math.PI / 2;
+  m.scale.set(radius * 2, radius * 2, 1);
   m.position.y = 0.04;
   return m;
 }

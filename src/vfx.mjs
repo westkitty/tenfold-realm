@@ -29,7 +29,7 @@ uniform float t,glow,stars,uAurora,uAstral;
 float h(vec3 c){return fract(sin(dot(c,vec3(127.1,311.7,67.3)))*43758.5453);}
 vec3 h3(vec3 c){return vec3(h(c),h(c+19.3),h(c+47.7));}
 float vnoise2(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);float a=h(vec3(i,1.)),b=h(vec3(i+vec2(1.,0.),1.)),c=h(vec3(i+vec2(0.,1.),1.)),d=h(vec3(i+vec2(1.,1.),1.));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
-float fbm2(vec2 q){return vnoise2(q)*.55+vnoise2(q*2.07+4.3)*.28+vnoise2(q*4.31+9.1)*.17;}
+float fbm2(vec2 q){return vnoise2(q)*.65+vnoise2(q*2.13+4.3)*.35;}
 float starLayer(vec3 d,float scale,float thresh){
   vec3 id=floor(d*scale);
   vec3 f=fract(d*scale)-0.5;
@@ -50,7 +50,7 @@ void main(){
   float moon=max(0.,dot(d,mDir));
   bg+=vec3(.55,.68,.88)*smoothstep(.9972,.9992,moon)*clamp(stars,0.,1.)*0.9;
   bg+=vec3(.16,.22,.34)*pow(moon,14.)*clamp(stars,0.,1.)*0.45;
-  if(y>0.01 && uAstral<0.5){
+  if(y>0.01 && uAstral<0.5 && glow>0.01){
     vec2 cloudUv=d.xz/(y+0.22)*1.35+vec2(t*0.008,-t*0.005);
     float cl=fbm2(cloudUv);
     float clMask=smoothstep(0.49,0.78,cl)*smoothstep(0.01,0.22,y)*(1.-smoothstep(0.62,0.98,y));
@@ -86,32 +86,46 @@ void main(){
 
 // #18 Pooled local PointLights dynamically bound to nearest anchors
 export class PointLightPool {
-  constructor(scene, count = 5) {
+  constructor(scene, count = 3) {
     this.lights = Array.from({ length: count }, () => {
       const l = new T.PointLight(0xffd088, 0, 18, 1.8);
       l.visible = false;
       scene.add(l);
       return l;
     });
+    this._top = Array.from({ length: count }, () => ({ d2: 1e9, a: null }));
     this.anchors = [];
   }
   update(layer, px, py, pz, enabled) {
+    const n = this.lights.length;
     if (!enabled) {
-      for (const l of this.lights) { l.visible = false; l.intensity = 0; }
+      for (let k = 0; k < n; k++) {
+        this.lights[k].visible = false;
+        this.lights[k].intensity = 0;
+      }
       return;
     }
-    const candidates = [];
-    for (const a of this.anchors) {
+    const top = this._top;
+    for (let k = 0; k < n; k++) { top[k].d2 = 1e9; top[k].a = null; }
+    for (let i = 0; i < this.anchors.length; i++) {
+      const a = this.anchors[i];
       if (a.l !== layer) continue;
       const dx = a.x - px, dy = a.y - py, dz = a.z - pz;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < 2300) candidates.push({ a, d2 });
+      if (d2 >= 2300 || d2 >= top[n - 1].d2) continue;
+      let ins = n - 1;
+      while (ins > 0 && d2 < top[ins - 1].d2) {
+        top[ins].d2 = top[ins - 1].d2;
+        top[ins].a = top[ins - 1].a;
+        ins--;
+      }
+      top[ins].d2 = d2;
+      top[ins].a = a;
     }
-    candidates.sort((u, v) => u.d2 - v.d2);
-    for (let k = 0; k < this.lights.length; k++) {
+    for (let k = 0; k < n; k++) {
       const l = this.lights[k];
-      if (k < candidates.length) {
-        const a = candidates[k].a;
+      const a = top[k].a;
+      if (a) {
         l.visible = true;
         l.position.set(a.x, a.y, a.z);
         l.color.setHex(a.color);
@@ -128,11 +142,12 @@ export class PointLightPool {
 // #18 Valley mist patches for Whispering Mire & Elderwood
 export function buildMist(g) {
   const mistMats = [];
+  const tex = softGlowTex();
   const makeSheet = (x, y, z, rx, rz, col, op = 0.24) => {
     const m = new T.Mesh(
       new T.PlaneGeometry(rx, rz),
       new T.MeshBasicMaterial({
-        map: softGlowTex(),
+        map: tex,
         color: col,
         transparent: true,
         opacity: op,
@@ -142,6 +157,7 @@ export function buildMist(g) {
     );
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, y, z);
+    m.userData.noMerge = true;
     g.add(m);
     mistMats.push(m);
   };
@@ -156,28 +172,44 @@ export function buildMist(g) {
   return mistMats;
 }
 
-// #19 Bespoke Spell, Slash, Arrow & Telegraph VFX
+// #19 Bespoke Spell, Slash, Arrow, Smoke & Telegraph VFX (shared geometries, no per-spawn geo alloc)
 export class VFXSystem {
   constructor(scene) {
     this.group = new T.Group();
     scene.add(this.group);
     this.items = [];
+    this._glow = softGlowTex();
+    this._spark = sparkTex();
+    this.geos = {
+      ring: new T.TorusGeometry(0.45, 0.04, 6, 18),
+      teleOuter: new T.RingGeometry(0.82, 1.0, 24),
+      teleFill: new T.CircleGeometry(0.82, 24),
+      slash: new T.RingGeometry(0.65, 0.95, 14, 1, -0.9, 1.8),
+      arrow: new T.CylinderGeometry(0.02, 0.02, 0.75, 5),
+      orb: new T.IcosahedronGeometry(0.28, 1),
+      spike: new T.ConeGeometry(0.14, 0.85, 5),
+      shock: new T.RingGeometry(0.4, 0.68, 20),
+    };
+  }
+
+  _disposeItem(it) {
+    it.m.removeFromParent();
+    it.m.traverse((n) => {
+      if (n.material) n.material.dispose();
+    });
   }
 
   _push(mesh, life, updateFn) {
     this.group.add(mesh);
     this.items.push({ m: mesh, t: life, max: life, fn: updateFn });
-    if (this.items.length > 48) {
-      const old = this.items.shift();
-      old.m.removeFromParent();
-      if (old.m.geometry) old.m.geometry.dispose();
-      if (old.m.material) old.m.material.dispose();
+    if (this.items.length > 56) {
+      this._disposeItem(this.items.shift());
     }
   }
 
   spawnRing(x, y, z, col, scale = 1, life = 0.55) {
     const m = new T.Mesh(
-      new T.TorusGeometry(0.45, 0.04, 6, 22),
+      this.geos.ring,
       new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, blending: T.AdditiveBlending })
     );
     m.position.set(x, y, z);
@@ -187,39 +219,48 @@ export class VFXSystem {
     });
   }
 
+  spawnSmoke(x, y, z, col = 0xdad4ca, scale = 1.65, life = 2.6) {
+    const sp = new T.Sprite(
+      new T.SpriteMaterial({ map: this._glow, color: col, transparent: true, opacity: 0.36, depthWrite: false })
+    );
+    sp.position.set(x, y, z);
+    sp.scale.setScalar(scale * 0.55);
+    const drift = Math.sin(x * 13.7 + z * 5.3) * 0.35;
+    this._push(sp, life, (it, p) => {
+      it.m.position.set(x + drift * p * 2.2 + Math.sin(p * 4.2 + x) * 0.22, y + p * 3.6, z + Math.cos(p * 3.1 + z) * 0.18);
+      it.m.scale.setScalar(scale * (0.55 + p * 1.45));
+      it.m.material.opacity = (1 - p) * (0.24 + Math.min(p * 4.0, 1.0) * 0.14);
+    });
+  }
+
   spawnTelegraph(x, y, z, radius = 2.8, life = 0.85) {
     const grp = new T.Group();
     grp.position.set(x, y + 0.08, z);
+    grp.scale.set(radius, 1, radius);
     const outer = new T.Mesh(
-      new T.RingGeometry(radius * 0.82, radius, 28),
+      this.geos.teleOuter,
       new T.MeshBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })
     );
     outer.rotation.x = -Math.PI / 2;
     const fill = new T.Mesh(
-      new T.CircleGeometry(radius * 0.82, 28),
+      this.geos.teleFill,
       new T.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.25, side: T.DoubleSide, depthWrite: false })
     );
     fill.rotation.x = -Math.PI / 2;
     grp.add(outer, fill);
-    this.group.add(grp);
-    this.items.push({
-      m: grp,
-      t: life,
-      max: life,
-      fn: (_it, p) => {
-        fill.scale.setScalar(0.2 + p * 0.8);
-        outer.material.opacity = 0.85 * (1 - p * 0.6);
-        fill.material.opacity = 0.35 * (1 - p * 0.5);
-      },
+    this._push(grp, life, (_it, p) => {
+      fill.scale.setScalar(0.2 + p * 0.8);
+      outer.material.opacity = 0.85 * (1 - p * 0.6);
+      fill.material.opacity = 0.35 * (1 - p * 0.5);
     });
   }
 
   spawnSlash(x, y, z, yaw, col = 0xffdfa8) {
     const m = new T.Mesh(
-      new T.RingGeometry(0.65, 0.95, 16, 1, -0.9, 1.8),
+      this.geos.slash,
       new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })
     );
-    m.position.set(x + Math.sin(yaw) * 1.35, y + 1.25, z - Math.cos(yaw) * 1.35);
+    m.position.set(x + Math.sin(yaw) * 1.35, y + 1.08, z - Math.cos(yaw) * 1.35);
     m.rotation.set(0.55, -yaw, -0.45);
     this._push(m, 0.24, (it, p) => {
       it.m.scale.setScalar(0.85 + p * 0.7);
@@ -230,29 +271,21 @@ export class VFXSystem {
 
   spawnArrow(sx, sy, sz, tx, ty, tz) {
     const g = new T.Group();
-    const shaft = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, 0.75, 5), new T.MeshBasicMaterial({ color: 0xffe4b5 }));
+    const shaft = new T.Mesh(this.geos.arrow, new T.MeshBasicMaterial({ color: 0xffe4b5 }));
     shaft.rotation.x = Math.PI / 2;
     g.add(shaft);
     g.position.set(sx, sy, sz);
     g.lookAt(tx, ty, tz);
-    this.group.add(g);
-    this.items.push({
-      m: g,
-      t: 0.28,
-      max: 0.28,
-      fn: (it, p) => {
-        it.m.position.set(sx + (tx - sx) * p, sy + (ty - sy) * p, sz + (tz - sz) * p);
-      },
+    this._push(g, 0.28, (it, p) => {
+      it.m.position.set(sx + (tx - sx) * p, sy + (ty - sy) * p, sz + (tz - sz) * p);
     });
   }
 
   spawnSpell(idx, x, y, z, yaw, tx, ty, tz, colHex) {
-    const fx = x + Math.sin(yaw) * 1.8, fy = y + 1.25, fz = z - Math.cos(yaw) * 1.8;
-    const col = new T.Color(colHex);
+    const fx = x + Math.sin(yaw) * 1.8, fy = y + 1.05, fz = z - Math.cos(yaw) * 1.8;
     if (idx === 0) {
-      // Fire: fireball + rising ember burst
       const endX = tx ?? (x + Math.sin(yaw) * 9), endY = ty ?? fy, endZ = tz ?? (z - Math.cos(yaw) * 9);
-      const orb = new T.Mesh(new T.IcosahedronGeometry(0.28, 1), new T.MeshBasicMaterial({ color: 0xff8c42, transparent: true, opacity: 0.95 }));
+      const orb = new T.Mesh(this.geos.orb, new T.MeshBasicMaterial({ color: 0xff8c42, transparent: true, opacity: 0.95 }));
       orb.position.set(fx, fy, fz);
       this._push(orb, 0.36, (it, p) => {
         it.m.position.set(fx + (endX - fx) * p, fy + (endY - fy) * p, fz + (endZ - fz) * p);
@@ -261,11 +294,10 @@ export class VFXSystem {
       });
       this.spawnRing(endX, endY, endZ, 0xff7038, 1.8, 0.48);
     } else if (idx === 1) {
-      // Frost: radial ice shard burst
       const endX = tx ?? (x + Math.sin(yaw) * 4.5), endY = ty ?? (y + 0.3), endZ = tz ?? (z - Math.cos(yaw) * 4.5);
       for (let k = 0; k < 6; k++) {
         const a = (k * Math.PI) / 3;
-        const spike = new T.Mesh(new T.ConeGeometry(0.14, 0.85, 5), new T.MeshBasicMaterial({ color: 0x9cf0ff, transparent: true, opacity: 0.9 }));
+        const spike = new T.Mesh(this.geos.spike, new T.MeshBasicMaterial({ color: 0x9cf0ff, transparent: true, opacity: 0.9 }));
         spike.position.set(endX + Math.cos(a) * 0.8, endY + 0.3, endZ + Math.sin(a) * 0.8);
         spike.rotation.set(0.45 * Math.sin(a), 0, -0.45 * Math.cos(a));
         this._push(spike, 0.55, (it, p) => {
@@ -274,18 +306,16 @@ export class VFXSystem {
         });
       }
     } else if (idx === 2) {
-      // Light: radiant ascending starburst flare
-      const flare = new T.Sprite(new T.SpriteMaterial({ map: sparkTex(), color: 0xffe8a6, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }));
+      const flare = new T.Sprite(new T.SpriteMaterial({ map: this._spark, color: 0xffe8a6, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }));
       flare.position.set(fx, fy + 0.3, fz);
       this._push(flare, 0.72, (it, p) => {
         it.m.scale.setScalar(2.4 + p * 3.8);
         it.m.material.opacity = (1 - p) * 0.95;
       });
-      this.spawnRing(fx, fy, fz, col, 1.5, 0.6);
+      this.spawnRing(fx, fy, fz, colHex, 1.5, 0.6);
     } else if (idx === 3) {
-      // Force: double horizontal kinetic shockwave
       for (const dly of [1.1, 2.2]) {
-        const r = new T.Mesh(new T.RingGeometry(0.4, 0.68, 24), new T.MeshBasicMaterial({ color: 0xc1a0ff, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending }));
+        const r = new T.Mesh(this.geos.shock, new T.MeshBasicMaterial({ color: 0xc1a0ff, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending }));
         r.position.set(fx, fy, fz);
         r.lookAt(fx + Math.sin(yaw), fy, fz - Math.cos(yaw));
         this._push(r, 0.45, (it, p) => {
@@ -296,9 +326,8 @@ export class VFXSystem {
         });
       }
     } else if (idx === 4) {
-      // Renewal: spiraling emerald healing motes
       for (let k = 0; k < 5; k++) {
-        const mote = new T.Sprite(new T.SpriteMaterial({ map: softGlowTex(), color: 0x8ee5a1, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false }));
+        const mote = new T.Sprite(new T.SpriteMaterial({ map: this._glow, color: 0x8ee5a1, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false }));
         const a0 = k * 1.25;
         mote.position.set(x + Math.cos(a0) * 0.8, y + 0.4, z + Math.sin(a0) * 0.8);
         this._push(mote, 0.85, (it, p) => {
@@ -309,8 +338,7 @@ export class VFXSystem {
         });
       }
     } else {
-      // Starstep: violet starlight rift ring
-      this.spawnRing(x, y + 1.1, z, 0xffa4d5, 2.1, 0.58);
+      this.spawnRing(x, y + 1.0, z, 0xffa4d5, 2.1, 0.58);
       this.spawnRing(fx, fy, fz, 0xb8a0ff, 1.4, 0.48);
     }
   }
@@ -320,11 +348,7 @@ export class VFXSystem {
       const it = this.items[i];
       it.t -= dt;
       if (it.t <= 0) {
-        it.m.removeFromParent();
-        it.m.traverse((n) => {
-          if (n.geometry) n.geometry.dispose();
-          if (n.material) n.material.dispose();
-        });
+        this._disposeItem(it);
         this.items.splice(i, 1);
       } else {
         const p = 1 - it.t / it.max;
@@ -334,15 +358,24 @@ export class VFXSystem {
   }
 }
 
-// #20 Textured particle weather across all biomes + animated wildlife flocks
+// #20 GPU-wrapped WeatherSystem (420 particles wrapped around uCamPos with zero CPU loop)
 export class WeatherSystem {
   constructor(scene) {
     const rand = rng(523);
-    this.count = 220;
-    this.drops = new Float32Array(this.count * 3);
-    this.seeds = Array.from({ length: this.count }, () => [(rand() - 0.5) * 40, rand() * 19, (rand() - 0.5) * 38]);
+    this.count = 420;
+    const pos = new Float32Array(this.count * 3);
+    const seed = new Float32Array(this.count * 3);
+    for (let j = 0; j < this.count; j++) {
+      pos[j * 3] = (rand() - 0.5) * 44;
+      pos[j * 3 + 1] = rand() * 20;
+      pos[j * 3 + 2] = (rand() - 0.5) * 44;
+      seed[j * 3] = rand();
+      seed[j * 3 + 1] = rand();
+      seed[j * 3 + 2] = rand();
+    }
     this.geo = new T.BufferGeometry();
-    this.geo.setAttribute('position', new T.BufferAttribute(this.drops, 3));
+    this.geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    this.geo.setAttribute('aSeed', new T.BufferAttribute(seed, 3));
     this.maps = {
       snow: snowflakeTex(),
       leaf: leafTex(),
@@ -350,28 +383,69 @@ export class WeatherSystem {
       spark: sparkTex(),
       glow: softGlowTex(),
     };
-    this.mat = new T.PointsMaterial({
-      color: 0xffdb9a,
-      map: this.maps.glow,
-      size: 0.28,
+    this.uniforms = {
+      uMap: { value: this.maps.glow },
+      uColor: { value: new T.Color(0xffe4a0) },
+      uOpacity: { value: 0.52 },
+      uCamPos: { value: new T.Vector3() },
+      uTime: { value: 0 },
+      uSpeed: { value: 0.35 },
+      uDir: { value: -1 },
+      uDrift: { value: 0.14 },
+      uSize: { value: 0.26 },
+      uScale: { value: 460 },
+    };
+    this.mat = new T.ShaderMaterial({
+      uniforms: this.uniforms,
       transparent: true,
-      opacity: 0.65,
       depthWrite: false,
       blending: T.AdditiveBlending,
+      vertexShader: `
+uniform vec3 uCamPos;
+uniform float uTime, uSpeed, uDir, uDrift, uSize, uScale;
+attribute vec3 aSeed;
+varying float vAlpha;
+void main() {
+  float wy = position.y + uDir * uTime * uSpeed + aSeed.x * 3.0;
+  float wx = position.x + sin(uTime * 0.78 + aSeed.y * 6.28318) * 0.65 - wy * uDrift;
+  float wz = position.z + cos(uTime * 0.41 + aSeed.z * 6.28318) * 0.75;
+  vec3 rel;
+  rel.x = mod(wx - uCamPos.x + 22.0, 44.0) - 22.0;
+  rel.z = mod(wz - uCamPos.z + 22.0, 44.0) - 22.0;
+  rel.y = mod(wy - (uCamPos.y - 4.0), 20.0) - 4.0;
+  vec3 wp = uCamPos + rel;
+  vec4 mv = modelViewMatrix * vec4(wp, 1.0);
+  float edge = smoothstep(22.0, 14.0, max(abs(rel.x), abs(rel.z)));
+  float vert = smoothstep(-4.0, -1.4, rel.y) * smoothstep(16.0, 13.0, rel.y);
+  vAlpha = edge * vert;
+  gl_PointSize = clamp(uSize * uScale * (0.78 + aSeed.z * 0.44) / max(0.6, -mv.z), 2.0, 26.0);
+  gl_Position = projectionMatrix * mv;
+}`,
+      fragmentShader: `
+uniform sampler2D uMap;
+uniform vec3 uColor;
+uniform float uOpacity;
+varying float vAlpha;
+void main() {
+  vec4 texel = texture2D(uMap, gl_PointCoord);
+  float a = texel.a * uOpacity * vAlpha;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(uColor * texel.rgb, a);
+}`,
     });
     this.points = new T.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
     scene.add(this.points);
   }
 
-  update(current, layer, elapsed, camPos, quiet) {
+  update(current, layer, elapsed, camPos, quiet, viewH = 720) {
     if (quiet) { this.points.visible = false; return; }
     this.points.visible = true;
     const storm = Math.sin(elapsed * 0.036 + current * 0.8);
     let tex = this.maps.glow, col = 0xffe4a0, size = 0.24, op = 0.52, speed = 0.35, dir = -1, drift = 0.14;
 
     if (layer >= 3) {
-      tex = this.maps.glow; col = 0xd9cbb8; size = 0.16; op = 0.34; speed = 0.18; drift = 0.06;
+      tex = this.maps.glow; col = 0xd9cbb8; size = 0.18; op = 0.34; speed = 0.18; drift = 0.06;
     } else if (current === 2) {
       tex = this.maps.snow; col = 0xdff2ff; size = 0.36; op = 0.72; speed = 1.65; drift = 0.16;
     } else if (current === 6 && storm > 0.1) {
@@ -379,30 +453,28 @@ export class WeatherSystem {
     } else if (current === 4) {
       tex = this.maps.spark; col = 0xff9352; size = 0.28; op = 0.75; speed = 0.9; dir = 1; drift = 0.18;
     } else if (current === 7) {
-      tex = this.maps.leaf; col = 0xf5a24c; size = 0.34; op = 0.82; speed = 1.25; drift = 0.28;
+      tex = this.maps.leaf; col = 0xf5a24c; size = 0.36; op = 0.82; speed = 1.25; drift = 0.28;
     } else if (current === 3) {
       tex = this.maps.glow; col = 0x9bffc2; size = 0.28; op = 0.65; speed = 0.32; dir = 1; drift = 0.12;
     } else if (current === 8) {
-      tex = this.maps.glow; col = 0xdec092; size = 0.18; op = 0.42; speed = 0.45; drift = 0.65;
+      tex = this.maps.glow; col = 0xdec092; size = 0.19; op = 0.42; speed = 0.45; drift = 0.65;
     } else if (current === 9 || current === 5) {
-      tex = this.maps.spark; col = current === 9 ? 0xf1bbe7 : 0xb2a6ff; size = 0.26; op = 0.7; speed = 0.25; drift = 0.08;
+      tex = this.maps.spark; col = current === 9 ? 0xf1bbe7 : 0xb2a6ff; size = 0.28; op = 0.7; speed = 0.25; drift = 0.08;
     } else if (current === 0 || current === 1) {
-      tex = this.maps.glow; col = current === 0 ? 0xffdf94 : 0xb8ebb0; size = 0.22; op = 0.46; speed = 0.28; drift = 0.14;
+      tex = this.maps.glow; col = current === 0 ? 0xffdf94 : 0xb8ebb0; size = 0.24; op = 0.48; speed = 0.28; drift = 0.14;
     }
 
-    if (this.mat.map !== tex) { this.mat.map = tex; this.mat.needsUpdate = true; }
-    this.mat.color.setHex(col);
-    this.mat.size = size;
-    this.mat.opacity = op;
-
-    for (let j = 0; j < this.count; j++) {
-      const a = this.seeds[j];
-      const dy = ((a[1] + dir * elapsed * speed) % 19 + 19) % 19;
-      this.drops[j * 3] = camPos.x + a[0] + Math.sin(elapsed * 0.78 + j) * 0.6 + (19 - dy) * drift;
-      this.drops[j * 3 + 1] = camPos.y + dy - 4.0;
-      this.drops[j * 3 + 2] = camPos.z + a[2] + Math.cos(elapsed * 0.41 + j) * 0.8;
-    }
-    this.geo.attributes.position.needsUpdate = true;
+    const u = this.uniforms;
+    u.uMap.value = tex;
+    u.uColor.value.setHex(col);
+    u.uOpacity.value = op;
+    u.uCamPos.value.copy(camPos);
+    u.uTime.value = elapsed;
+    u.uSpeed.value = speed;
+    u.uDir.value = dir;
+    u.uDrift.value = drift;
+    u.uSize.value = size;
+    u.uScale.value = Math.max(260, viewH * 0.65);
   }
 }
 

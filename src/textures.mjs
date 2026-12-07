@@ -19,11 +19,11 @@ function fbm(x, y, s = 1, oct = 3) {
 }
 function clampByte(v) { return Math.max(0, Math.min(255, Math.round(v))); }
 
+const canvasCache = new Map();
 const texCache = new Map();
 
-function buildSurfaceMaps(kind, repeatX = 1, repeatY = 1) {
-  const key = `${kind}:${repeatX}:${repeatY}`;
-  if (texCache.has(key)) return texCache.get(key);
+function getSurfaceCanvases(kind) {
+  if (canvasCache.has(kind)) return canvasCache.get(kind);
   const size = 128;
   const cCol = document.createElement('canvas'); cCol.width = cCol.height = size;
   const cBump = document.createElement('canvas'); cBump.width = cBump.height = size;
@@ -34,7 +34,6 @@ function buildSurfaceMaps(kind, repeatX = 1, repeatY = 1) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = x / size, v = y / size;
-      // Tileable coordinates via periodic sampling approximation
       const nx = u * 8, ny = v * 8;
       const n1 = fbm(nx, ny, 3, 3);
       const n2 = fbm(nx * 2.5 + 11, ny * 2.5 + 7, 17, 2);
@@ -100,7 +99,6 @@ function buildSurfaceMaps(kind, repeatX = 1, repeatY = 1) {
         lum = 216 + band * 26 + (n2 - 0.5) * 20;
         h = 128 + band * 45;
       } else {
-        // foliage / generic organic grain
         lum = 230 + (n1 - 0.5) * 34 + (n2 - 0.5) * 18;
         h = 128 + (n1 - 0.5) * 60;
       }
@@ -114,6 +112,15 @@ function buildSurfaceMaps(kind, repeatX = 1, repeatY = 1) {
   }
   ctxC.putImageData(imgC, 0, 0);
   ctxB.putImageData(imgB, 0, 0);
+  const res = { cCol, cBump };
+  canvasCache.set(kind, res);
+  return res;
+}
+
+function buildSurfaceMaps(kind, repeatX = 1, repeatY = 1, needBump = true) {
+  const key = `${kind}:${repeatX}:${repeatY}:${needBump ? 1 : 0}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const { cCol, cBump } = getSurfaceCanvases(kind);
 
   const map = new T.CanvasTexture(cCol);
   map.wrapS = map.wrapT = T.RepeatWrapping;
@@ -121,10 +128,13 @@ function buildSurfaceMaps(kind, repeatX = 1, repeatY = 1) {
   map.colorSpace = T.SRGBColorSpace;
   map.needsUpdate = true;
 
-  const bumpMap = new T.CanvasTexture(cBump);
-  bumpMap.wrapS = bumpMap.wrapT = T.RepeatWrapping;
-  bumpMap.repeat.set(repeatX, repeatY);
-  bumpMap.needsUpdate = true;
+  let bumpMap = null;
+  if (needBump) {
+    bumpMap = new T.CanvasTexture(cBump);
+    bumpMap.wrapS = bumpMap.wrapT = T.RepeatWrapping;
+    bumpMap.repeat.set(repeatX, repeatY);
+    bumpMap.needsUpdate = true;
+  }
 
   const out = { map, bumpMap };
   texCache.set(key, out);
@@ -141,11 +151,11 @@ const PRESETS = {
   sandstone: { roughness: 0.86, metalness: 0.02, bumpScale: 0.045 },
   crystal: { roughness: 0.16, metalness: 0.14, bumpScale: 0.035 },
   ice: { roughness: 0.18, metalness: 0.08, bumpScale: 0.03 },
-  bark: { roughness: 0.92, metalness: 0.0, bumpScale: 0.06 },
+  bark: { roughness: 0.92, metalness: 0.0, bumpScale: 0.05 },
   fabric: { roughness: 0.91, metalness: 0.0, bumpScale: 0.025 },
   rune: { roughness: 0.76, metalness: 0.1, bumpScale: 0.055 },
   obsidian: { roughness: 0.28, metalness: 0.26, bumpScale: 0.03 },
-  foliage: { roughness: 0.84, metalness: 0.0, bumpScale: 0.028 },
+  foliage: { roughness: 0.84, metalness: 0.0, bumpScale: 0.025 },
 };
 
 const matStash = new Map();
@@ -154,33 +164,62 @@ export function mat(c, glowOrOpts = 0) {
   const opts = typeof glowOrOpts === 'object' && glowOrOpts !== null ? glowOrOpts : { glow: glowOrOpts };
   const glow = opts.glow || 0;
   const kind = opts.kind || 'stone';
+  const lambert = opts.lambert !== false && Boolean(opts.lambert || (kind === 'foliage' && glow === 0) || kind === 'obsidian' || kind === 'rune');
+  const isPhong = !lambert && (kind === 'crystal' || kind === 'ice');
   const preset = PRESETS[kind] || PRESETS.stone;
   const roughness = opts.roughness ?? preset.roughness;
   const metalness = opts.metalness ?? preset.metalness;
-  const flatShading = opts.flatShading ?? (kind === 'crystal' || kind === 'ice' || kind === 'foliage');
+  const flatShading = opts.flatShading ?? (kind === 'crystal' || kind === 'ice' || (kind === 'foliage' && !lambert));
   const transparent = !!opts.transparent;
   const opacity = opts.opacity ?? 1;
   const side = opts.side ?? T.FrontSide;
   const vertexColors = !!opts.vertexColors;
   const rep = opts.repeat || [1, 1];
   const emissiveColor = opts.emissive ?? (glow ? c : 0);
-  const key = `${c}:${glow}:${emissiveColor}:${kind}:${roughness}:${metalness}:${flatShading}:${transparent}:${opacity}:${side}:${vertexColors}:${rep[0]}x${rep[1]}`;
+  const noTex = Boolean(opts.noTex);
+  const mode = lambert ? 'L' : isPhong ? 'P' : 'S';
+  const key = `${mode}:${c}:${glow}:${emissiveColor}:${kind}:${roughness}:${metalness}:${flatShading}:${transparent}:${opacity}:${side}:${vertexColors}:${noTex ? 1 : 0}:${rep[0]}x${rep[1]}`;
   if (matStash.has(key)) return matStash.get(key);
 
-  const maps = opts.noTex ? null : buildSurfaceMaps(kind, rep[0], rep[1]);
-  const m = new T.MeshStandardMaterial({
-    color: c,
-    flatShading,
-    roughness,
-    metalness,
-    emissive: emissiveColor,
-    emissiveIntensity: glow,
-    transparent,
-    opacity,
-    side,
-    vertexColors,
-    ...(maps ? { map: maps.map, bumpMap: maps.bumpMap, bumpScale: opts.bumpScale ?? preset.bumpScale } : {}),
-  });
+  const maps = noTex ? null : buildSurfaceMaps(kind, rep[0], rep[1], !lambert && !isPhong && glow === 0);
+  const m = lambert
+    ? new T.MeshLambertMaterial({
+        color: c,
+        emissive: emissiveColor,
+        emissiveIntensity: glow,
+        transparent,
+        opacity,
+        side,
+        vertexColors,
+        ...(maps ? { map: maps.map } : {}),
+      })
+    : isPhong
+      ? new T.MeshPhongMaterial({
+          color: c,
+          specular: 0x99aabb,
+          shininess: 95,
+          flatShading,
+          emissive: emissiveColor,
+          emissiveIntensity: glow,
+          transparent,
+          opacity,
+          side,
+          vertexColors,
+          ...(maps ? { map: maps.map } : {}),
+        })
+      : new T.MeshStandardMaterial({
+          color: c,
+          flatShading,
+          roughness,
+          metalness,
+          emissive: emissiveColor,
+          emissiveIntensity: glow,
+          transparent,
+          opacity,
+          side,
+          vertexColors,
+          ...(maps ? { map: maps.map, ...(maps.bumpMap && glow === 0 ? { bumpMap: maps.bumpMap, bumpScale: opts.bumpScale ?? preset.bumpScale } : {}) } : {}),
+        });
   matStash.set(key, m);
   return m;
 }

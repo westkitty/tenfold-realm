@@ -11,11 +11,13 @@ const TORUS = new T.TorusGeometry(1, 0.08, 7, 28);
 const SHARD = makeCrystalShaftGeo(6, 0.68, 0.08);
 
 function addPart(parent, geo, c, opts, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  const m = new T.Mesh(geo, mat(c, opts));
+  const k = opts?.kind;
+  const lambert = opts?.lambert ?? (k === 'fabric' || k === 'wood' || k === 'stone' || k === 'sandstone');
+  const m = new T.Mesh(geo, mat(c, { ...opts, lambert }));
   m.position.set(x, y, z);
   m.scale.set(sx, sy, sz);
   m.rotation.set(rx, ry, rz);
-  m.castShadow = true;
+  m.castShadow = false;
   m.receiveShadow = true;
   parent.add(m);
   return m;
@@ -27,6 +29,8 @@ const SKIN_TONES = [0xd29c72, 0x9d6856, 0xe2bc95, 0xa87950];
 export function buildNPC(g, x, y, z, i) {
   const a = new T.Group();
   a.position.set(x, y, z);
+  a.scale.setScalar(0.82);
+  a.userData.noMerge = true;
   g.add(a);
   a.add(makeContactShadow(0.68, 0.45));
 
@@ -162,10 +166,55 @@ export function animateNPC(o, dt, elapsed, px, pz) {
   p.torso.position.y = 1.12 + Math.abs(Math.sin(elapsed * 4.2 + o.i)) * 0.03 * stride;
 }
 
+export function buildAmbientVillager(g, x, y, z, i, seed = 0) {
+  const a = new T.Group();
+  a.position.set(x, y, z);
+  a.rotation.y = (seed * 2.13 + i * 0.7) % (Math.PI * 2);
+  a.scale.setScalar(0.82);
+  g.add(a);
+
+  const tunics = [0x8e6146, 0x3b6852, 0x45608a, 0x4d6b5e, 0x5c3638, 0x4e437a, 0x35536c, 0x9c5a38, 0xb8894e, 0x5c4f8e];
+  const aprons = [0xdfd0b4, 0xcab596, 0xbdcbd0, 0x8fa698, 0xa86b58, 0xb8afdf, 0xd4be92, 0xe3b875, 0x9e5241, 0xc8bfec];
+  const cloth = tunics[(i + seed) % tunics.length];
+  const trim = aprons[(i + seed * 3) % aprons.length];
+  const skin = SKIN_TONES[(i + seed) % SKIN_TONES.length];
+
+  const put = (geo, c, kind, sx, sy, sz, px, py, pz, rx = 0, ry = 0, rz = 0, shadow = false) => {
+    const m = new T.Mesh(geo, mat(c, { kind, lambert: true }));
+    m.position.set(px, py, pz);
+    m.scale.set(sx, sy, sz);
+    m.rotation.set(rx, ry, rz);
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    a.add(m);
+  };
+
+  put(CYL, 0x353740, 'fabric', 0.16, 0.7, 0.17, -0.15, 0.35, 0);
+  put(CYL, 0x353740, 'fabric', 0.16, 0.7, 0.17, 0.15, 0.35, 0);
+  put(CYL, cloth, 'fabric', 0.35, 0.74, 0.25, 0, 1.1, 0, 0, 0, 0, true);
+  put(BOX, trim, 'fabric', 0.4, 0.52, 0.12, 0, 1.0, 0.14);
+  put(SPH, skin, 'fabric', 0.22, 0.26, 0.22, 0, 1.74, 0);
+  if (seed % 3 === 0) {
+    put(CYL, trim, 'fabric', 0.52, 0.05, 0.52, 0, 1.9, 0);
+    put(CONE, cloth, 'fabric', 0.28, 0.24, 0.28, 0, 2.04, 0);
+  } else if (seed % 3 === 1) {
+    put(SPH, trim, 'fabric', 0.24, 0.16, 0.24, 0, 1.88, -0.02);
+  }
+  put(CYL, cloth, 'fabric', 0.12, 0.48, 0.12, -0.4, 1.18, 0, 0, 0, 0.12);
+  put(CYL, cloth, 'fabric', 0.12, 0.48, 0.12, 0.4, 1.18, 0, 0.35, 0, -0.12);
+  if (seed % 4 === 0) {
+    put(BOX, 0x8f6642, 'wood', 0.26, 0.22, 0.26, 0.34, 0.96, 0.24);
+  } else if (seed % 4 === 1) {
+    put(CYL, 0x7a5436, 'wood', 0.035, 0.95, 0.035, 0.42, 0.92, 0.15, 0.15);
+  }
+  return a;
+}
+
 // #10 Bespoke Bosses & Regional Creature Archetypes
 export function buildEnemy(g, x, y, z, i, isBoss = false) {
   const a = new T.Group();
   a.position.set(x, y, z);
+  a.userData.noMerge = true;
   g.add(a);
   a.add(makeContactShadow(isBoss ? 1.45 : 0.75, isBoss ? 0.62 : 0.48));
 
